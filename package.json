@@ -1,0 +1,37 @@
+{
+  "name": "auth-monorepo",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=22.5"
+  },
+  "scripts": {
+    "test": "npm test --workspaces --if-present",
+    "test:contract": "node --test test/contract/*.test.mjs",
+    "test:e2e": "node --test --test-concurrency=1 test/e2e/*.test.mjs",
+    "test:browser": "node --test --test-concurrency=1 test/browser/*.test.mjs",
+    "test:install": "node --test test/install/*.test.mjs",
+    "test:all": "npm test && npm run test:contract && npm run test:browser && npm run test:e2e",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "build:types": "npm run build:types --workspaces --if-present",
+    "sandbox": "node sandbox/cli.mjs",
+    "sandbox:test": "node --test sandbox/customer-server/test/*.test.mjs",
+    "sandbox:walkthrough": "node --test --test-concurrency=1 sandbox/test/*.test.mjs"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^26.6.11",
+    "eslint": "^10.16.0",
+    "globals": "^17.15.0",
+    "playwright": "1.65",
+    "prettier": "^3.10.2",
+    "typescript": "^7.0.2",
+    "ws": "^8.23.1"
+  }
+}

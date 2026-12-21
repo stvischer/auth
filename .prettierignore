@@ -1,0 +1,9 @@
+node_modules/
+**/types/
+sandbox/.state/
+openspec/
+.claude/
+.github/
+docs/
+*.md
+package-lock.json
