@@ -59,8 +59,12 @@ A customer web server SHALL be configurable using only the issuer URL, its audie
 - **THEN** offline continuation is enabled with default limits, and offline login (and with it the credential store) is disabled until `offlineLogin: true` and an encryption key are configured
 
 ### Requirement: Framework-neutral core with adapters
-The server integration SHALL expose a framework-neutral core (`verifyRequest`, the back-channel handler, the WebSocket attach function, the login and token endpoints, the offline endpoints) plus thin adapters for the supported web framework(s).
+Die Server-Integration MUSS (SHALL) einen framework-neutralen Kern bereitstellen (`verifyRequest`, den Back-Channel-Handler, die Funktion zum Anhängen des WebSockets, die Anmelde- und Token-Endpunkte, die Offline-Endpunkte) und dazu schlanke Adapter für Express, Fastify, Koa und Fetch-API-Handler unter Node, wie in `framework-drivers` festgelegt. Die Adapter DÜRFEN NICHT (SHALL NOT) eigene Auth-Logik enthalten: Jede Prüfung und jede Antwort kommt aus dem Kern.
 
 #### Scenario: Plain Node http server
-- **WHEN** a customer uses Node's `http` module without a framework
-- **THEN** the core functions can be used directly to protect routes and to mount the auth endpoints
+- **WHEN** ein Kunde das Node-Modul `http` ohne Framework verwendet
+- **THEN** lassen sich die Kernfunktionen direkt verwenden, um Routen zu schützen und die Auth-Endpunkte einzuhängen
+
+#### Scenario: Framework-Server
+- **WHEN** ein Kunde eines der unterstützten Frameworks verwendet
+- **THEN** hängt der passende Adapter die Auth-Endpunkte ein, schützt Routen und hängt den WebSocket an, mit denselben Ergebnissen wie beim Kern mit reinem `http`
