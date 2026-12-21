@@ -14,7 +14,7 @@ Weitere Unterlagen:
 - Die fachlichen Anforderungen stehen in [`openspec/specs`](openspec/specs).
 - Das Design mit seinen Entscheidungen D1–D13 steht in [`design.md`](openspec/changes/archive/2026-12-21-add-central-auth-single-session/design.md).
 
-Die Paket-READMEs (englisch) beschreiben jede Option im Detail. Diese Datei erklärt das Zusammenspiel.
+Die READMEs der Pakete beschreiben jede Option im Detail. Diese Datei erklärt das Zusammenspiel.
 
 > **Status: Alpha (`0.1.0-alpha.1`).** Gedacht für einen Pilotbetrieb mit wenigen Kunden. Schnittstellen und Datenbankschema können sich bis 1.0 noch ändern. Die bekannten Einschränkungen stehen [am Ende](#bekannte-einschränkungen).
 

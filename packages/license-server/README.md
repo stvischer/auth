@@ -1,15 +1,20 @@
 # @stvischer/license-server
 
-The central license server is an OAuth 2.0 Authorization Server and OpenID Provider built on the certified [`oidc-provider`](https://github.com/panva/node-oidc-provider). It adds per-customer licenses, single-session enforcement and back-channel logout to customer servers, and gives them the lease and account sync they need for offline fallback.
+Der zentrale Lizenzserver ist ein OAuth-2.0-Autorisierungsserver und OpenID-Provider auf Basis des zertifizierten [`oidc-provider`](https://github.com/panva/node-oidc-provider). Er ergänzt ihn um:
 
-Customer servers (`@stvischer/auth-server`) are its only clients. End-user browsers never talk to it: logins arrive through the **password relay grant** from the customer server's login form. The full protocol is in [`docs/protocol.md`](../../docs/protocol.md).
+- Lizenzen pro Kunde,
+- eine Einzelsitzung pro Account,
+- Back-Channel-Logout zu den Kunden-Servern,
+- Lease und Account-Sync, die die Kunden-Server für den Offline-Betrieb brauchen.
 
-Requires Node.js 22.5 or later, MariaDB 11.4 or later (InnoDB), and optionally Redis.
+Seine einzigen Clients sind Kunden-Server (`@stvischer/auth-server`). Browser von Endbenutzern sprechen nie direkt mit ihm: Anmeldungen kommen über den **Password-Relay-Grant** aus dem Anmeldeformular des Kunden-Servers. Das vollständige Protokoll steht in [`docs/protocol.md`](../../docs/protocol.md).
 
-## Running
+Voraussetzungen: Node.js 22.5 oder neuer, MariaDB 11.4 oder neuer (InnoDB), optional Redis.
+
+## Betrieb
 
 ```sh
-export DATABASE_URL=mariadb://license:secret@db:3306/license
+export DATABASE_URL=mariadb://license:<passwort>@db:3306/license
 export ISSUER=https://license.example.com
 export KEYS_DIR=/var/lib/license-server/keys
 license-server migrate
@@ -17,26 +22,29 @@ license-server seed customers.json --if-empty
 license-server start
 ```
 
-`start` applies migrations itself, and seeds `SEED_FILE` when the database is empty. It serves:
+`start` wendet die Migrationen selbst an. Ist `SEED_FILE` gesetzt und die Datenbank leer, spielt `start` diese Datei ein. Der Server stellt bereit:
 
-- OIDC discovery and JWKS at `/.well-known/openid-configuration` and `/jwks`.
-- The token endpoint `/token` (password relay grant and refresh), plus token revocation.
-- Sync endpoints for customer servers: `/sync/lease`, `/sync/accounts`, `/sync/offline-events` and `/session/logout`.
-- `/healthz` and Prometheus metrics at `/metrics`. `/metrics` is off (404) unless `METRICS_TOKEN` (option `metricsToken`, at least 32 characters, e.g. `openssl rand -hex 32`) is set; scrapers then send `Authorization: Bearer <token>`. The counters name customers and servers, so keep the token out of public config.
+- OIDC-Discovery und JWKS unter `/.well-known/openid-configuration` und `/jwks`.
+- Den Token-Endpunkt `/token` (Password-Relay-Grant und Refresh) sowie die Token-Revocation unter `/token/revocation`.
+- Sync-Endpunkte für Kunden-Server: `/sync/lease`, `/sync/accounts`, `/sync/offline-events` und `/session/logout`.
+- `/healthz` und Prometheus-Metriken unter `/metrics`:
+  - `/metrics` ist ausgeschaltet (404), solange `METRICS_TOKEN` nicht gesetzt ist. Als Option heißt er `metricsToken`. Er muss mindestens 32 Zeichen lang sein, z. B. `openssl rand -hex 32`.
+  - Ist er gesetzt, schicken Scraper `Authorization: Bearer <token>` mit.
+  - Die Zähler nennen Kunden und Server. Das Token gehört deshalb nicht in öffentliche Konfiguration.
 
-Every call from a customer server must carry its client credentials (HTTP Basic) and its `X-Server-Id` UUID.
+Jeder Aufruf eines Kunden-Servers muss dessen Client-Zugangsdaten (HTTP Basic) und dessen UUID im Header `X-Server-Id` mitschicken.
 
-In code:
+Im eigenen Code:
 
 ```js
 import { createLicenseServer } from '@stvischer/license-server';
 
 const server = await createLicenseServer({ issuer, databaseUrl, keysDir, onAlert: (a) => pager.send(a) });
 await server.listen(3000);
-// server.close() on shutdown
+// beim Herunterfahren: server.close()
 ```
 
-### Seed file
+### Seed-Datei
 
 ```json
 {
@@ -58,76 +66,94 @@ await server.listen(3000);
 }
 ```
 
-`${VAR}` is replaced from the environment, so secrets stay out of the file. Client secrets are stored only as a SHA-256 hash (`sha256:<hex>`), so the plain value lives only in the seed environment and on the customer server. Migration 2 hashes secrets that older versions stored in plain text. To look up a hash by hand, use `SELECT CONCAT('sha256:', SHA2('<secret>', 256))`. Seeding skips accounts that already exist. An account belongs to exactly one customer.
+- **Platzhalter:** `${VAR}` wird aus der Umgebung ersetzt, damit keine Geheimnisse in der Datei stehen.
+- **Client-Secrets:**
+  - Sie werden nur als SHA-256-Hash gespeichert (`sha256:<hex>`). Den Klartext gibt es danach nur noch in der Seed-Umgebung und auf dem Kunden-Server.
+  - Migration 2 hasht Secrets, die ältere Versionen im Klartext gespeichert haben.
+  - Einen Hash von Hand berechnen: `SELECT CONCAT('sha256:', SHA2('<secret>', 256))`.
+- **Accounts:** Das Seeding überspringt Accounts, die schon existieren. Ein Account gehört zu genau einem Kunden.
 
-### Operator CLI
+### Verwaltungs-CLI
 
 ```text
 license-server account add <email> --customer <id> --password <pw> [--name <name>]
 license-server account password <email> --password <pw>
-license-server account disable|enable <email>        # disable revokes the account's sessions
-license-server server list [--customer <id>]          # customer server UUIDs, first/last contact
-license-server server block|unblock <uuid>            # blocked servers get 403 server_blocked
-license-server license show|suspend|resume <customer> # suspend revokes sessions (reason license_invalid)
-license-server license grace <customer> <duration>    # lease grace, e.g. 72h
-license-server license expire <customer> <ISO date|now|never>
-license-server customer offline-login <customer> on|off
-license-server keys rotate                            # new signing key; old one stays in the JWKS for the overlap
+license-server account disable|enable <email>        # disable beendet die Sitzungen des Accounts
+license-server server list [--customer <id>]          # UUIDs der Kunden-Server, erster/letzter Kontakt
+license-server server block|unblock <uuid>            # gesperrte Server bekommen 403 server_blocked
+license-server license show|suspend|resume <kunde>    # suspend beendet die Sitzungen (Grund license_invalid)
+license-server license grace <kunde> <dauer>          # Kulanzzeit der Lease, z. B. 72h
+license-server license expire <kunde> <ISO-Datum|now|never>
+license-server customer offline-login <kunde> on|off
+license-server keys rotate                            # neuer Signaturschlüssel; der alte bleibt für die Überlappung in der JWKS
 ```
 
-## Behaviour in brief
+## Verhalten in Kürze
 
-- **Single session:** a login locks the account row (`SELECT … FOR UPDATE`). It revokes the oldest sessions beyond the license's `maxSessions` (default 1) with reason `superseded`, and writes the new session, all in one transaction. The revocations go into a transactional outbox.
-- **Back-channel logout:** the outbox worker POSTs a signed logout token to each affected customer server. It retries with exponential backoff, alerts after repeated failures, and also publishes the event on Redis (`license:session.revoked`) when configured.
-- **License checks:** every login and every refresh checks the account, the customer and the license. An invalid license gives `license_invalid`; on refresh it also revokes the session.
-- **Refresh tokens** rotate. Reuse of an old refresh token revokes the whole session (reason `revoked`).
-- **Server identity:** a customer server's UUID is registered on first use, scoped to its customer. A new UUID raises an alert, as does clock drift beyond `clockDriftAlertMs`.
-- **Offline support:** a signed lease per customer server (`/sync/lease`), the accounts linked to that server (`/sync/accounts`), and journal upload after an outage (`/sync/offline-events`, last login wins).
+- **Einzelsitzung:**
+  - Eine Anmeldung sperrt die Zeile des Accounts (`SELECT … FOR UPDATE`).
+  - In derselben Transaktion beendet sie die ältesten Sitzungen über `maxSessions` der Lizenz hinaus (Standard 1, Grund `superseded`) und schreibt die neue Sitzung.
+  - Die beendeten Sitzungen kommen in eine transaktionale Outbox.
+- **Back-Channel-Logout:**
+  - Der Outbox-Worker schickt per POST ein signiertes Logout-Token an jeden betroffenen Kunden-Server.
+  - Bei Fehlern wiederholt er mit exponentiell wachsenden Abständen und löst nach mehreren Fehlschlägen einen Alarm aus.
+  - Ist Redis konfiguriert, veröffentlicht er das Ereignis zusätzlich dort (`license:session.revoked`).
+- **Lizenzprüfung:** Jede Anmeldung und jeder Refresh prüft Account, Kunde und Lizenz. Eine ungültige Lizenz ergibt `license_invalid`. Beim Refresh wird die Sitzung dann außerdem beendet.
+- **Refresh-Tokens** werden bei jeder Erneuerung ausgetauscht. Wird ein altes Refresh-Token wiederverwendet, endet die ganze Sitzung (Grund `revoked`).
+- **Server-Identität:**
+  - Die UUID eines Kunden-Servers wird beim ersten Aufruf registriert und seinem Kunden zugeordnet.
+  - Eine neue UUID löst einen Alarm aus.
+  - Ebenso eine Uhrzeitabweichung über `clockDriftAlertMs`.
+- **Offline-Unterstützung:**
+  - eine signierte Lease pro Kunden-Server (`/sync/lease`),
+  - die Accounts, die mit diesem Server verknüpft sind (`/sync/accounts`),
+  - das Hochladen des Journals nach einem Ausfall (`/sync/offline-events`, die letzte Anmeldung gewinnt).
 
-## Options
+## Optionen
 
-| Option | Env (`start`) | Default | Meaning |
+| Option | Umgebung (`start`) | Standard | Bedeutung |
 | --- | --- | --- | --- |
-| `issuer` | `ISSUER` | required | Public issuer URL (https) |
-| `databaseUrl` | `DATABASE_URL` | required | `mariadb://…` |
-| `keysDir` | `KEYS_DIR` | required | Signing key set (`keys.json`), created on first start |
-| `redisUrl` | `REDIS_URL` | none | Publish session events on Redis |
-| `allowInsecureLocalhost` | `ALLOW_INSECURE_LOCALHOST` | `false` | Development only: allow `http://` on `*.localhost`. Logs a warning |
-| `rateLimits` | | account 10/min, IP 30/min, server 600/min | Login rate limits |
-| `offlineAlerts` | | long > 1 h; 3 outages in 24 h | When reported offline periods raise alerts |
-| `onAlert`, `log` | | `log` / console | Alert and log hooks; alerts go to the log as `ALERT {…}` unless `onAlert` is given |
+| `issuer` | `ISSUER` | Pflicht | Öffentliche Issuer-Adresse (https) |
+| `databaseUrl` | `DATABASE_URL` | Pflicht | `mariadb://…` |
+| `keysDir` | `KEYS_DIR` | Pflicht | Satz der Signaturschlüssel (`keys.json`), wird beim ersten Start angelegt |
+| `redisUrl` | `REDIS_URL` | keiner | Sitzungsereignisse auf Redis veröffentlichen |
+| `metricsToken` | `METRICS_TOKEN` | keiner | Bearer-Token für `/metrics`, mindestens 32 Zeichen. Ohne Token ist `/metrics` aus |
+| `allowInsecureLocalhost` | `ALLOW_INSECURE_LOCALHOST` | `false` | Nur für die Entwicklung: `http://` auf `*.localhost` erlauben. Schreibt eine Warnung ins Log |
+| `rateLimits` | | Account 10/min, IP 30/min, Server 600/min | Rate-Limits für Anmeldungen |
+| `offlineAlerts` | | lang > 1 h; 3 Ausfälle in 24 h | Wann gemeldete Offline-Phasen einen Alarm auslösen |
+| `onAlert`, `log` | | `log` / Konsole | Hooks für Alarme und Log. Ohne `onAlert` landen Alarme als `ALERT {…}` im Log |
 
-### Timers
+### Timer
 
-| Option | Env | Default | What it controls |
+| Option | Umgebung | Standard | Was sie steuert |
 | --- | --- | --- | --- |
-| `accessTokenTtlSeconds` | `ACCESS_TOKEN_TTL_S` | 300 (5 min) | Access token lifetime; bounds how long a revoked token works where the denylist is unavailable |
-| `idTokenTtlSeconds` | | 300 | ID token lifetime |
-| `refreshTokenTtlSeconds` | `REFRESH_TOKEN_TTL_S` | 1209600 (14 days) | Refresh token lifetime (rotating) |
-| `defaultLeaseGraceSeconds` | `LEASE_GRACE_PERIOD_S` | 259200 (72 h) | Lease lifetime for licenses seeded without `leaseGracePeriodSeconds`: how long a customer server may run offline |
-| `keyRotationOverlapSeconds` | `KEY_ROTATION_OVERLAP_S` | 86400 | How long a retired signing key stays in the JWKS |
-| `outboxPollIntervalMs` | `OUTBOX_POLL_INTERVAL_MS` | 500 | Outbox polling (commits also wake the worker immediately) |
-| `backchannel.baseMs` / `maxMs` | | 1000 / 300000 | Back-channel retry backoff |
-| `backchannel.alertAfterAttempts` / `maxAttempts` | | 5 / 30 | Alert, then give up |
-| `backchannel.timeoutMs` | | 5000 | Back-channel request timeout |
-| `clockDriftAlertMs` | `CLOCK_DRIFT_ALERT_MS` | 30000 | Alert when a customer server's `X-Server-Time` drifts more |
-| `cleanupIntervalSeconds` | | 300 | Removal of expired OIDC rows |
+| `accessTokenTtlSeconds` | `ACCESS_TOKEN_TTL_S` | 300 (5 min) | Lebensdauer des Access-Tokens. Begrenzt, wie lange ein widerrufenes Token dort funktioniert, wo die Sperrliste nicht verfügbar ist |
+| `idTokenTtlSeconds` | | 300 | Lebensdauer des ID-Tokens |
+| `refreshTokenTtlSeconds` | `REFRESH_TOKEN_TTL_S` | 1209600 (14 Tage) | Lebensdauer des Refresh-Tokens (wird bei jeder Erneuerung ausgetauscht) |
+| `defaultLeaseGraceSeconds` | `LEASE_GRACE_PERIOD_S` | 259200 (72 h) | Lebensdauer der Lease für Lizenzen, die ohne `leaseGracePeriodSeconds` angelegt wurden: wie lange ein Kunden-Server offline arbeiten darf |
+| `keyRotationOverlapSeconds` | `KEY_ROTATION_OVERLAP_S` | 86400 | Wie lange ein ausgemusterter Signaturschlüssel in der JWKS bleibt |
+| `outboxPollIntervalMs` | `OUTBOX_POLL_INTERVAL_MS` | 500 | Abfrageintervall der Outbox (Commits wecken den Worker außerdem sofort) |
+| `backchannel.baseMs` / `maxMs` | | 1000 / 300000 | Wartezeiten zwischen Wiederholungen des Back-Channel-Logouts |
+| `backchannel.alertAfterAttempts` / `maxAttempts` | | 5 / 30 | Erst Alarm, dann Aufgeben |
+| `backchannel.timeoutMs` | | 5000 | Timeout einer Back-Channel-Anfrage |
+| `clockDriftAlertMs` | `CLOCK_DRIFT_ALERT_MS` | 30000 | Alarm, wenn `X-Server-Time` eines Kunden-Servers stärker abweicht |
+| `cleanupIntervalSeconds` | | 300 | Entfernen abgelaufener OIDC-Einträge |
 
-The license's lease grace period can also be set per customer with `license grace`.
+Die Kulanzzeit der Lease lässt sich auch pro Kunde mit `license grace` setzen.
 
-## Development
+## Entwicklung
 
 ```sh
-npm test   # DB tests need TEST_DATABASE_URL, Redis tests TEST_REDIS_URL; skipped otherwise
+npm test   # DB-Tests brauchen TEST_DATABASE_URL, Redis-Tests TEST_REDIS_URL; sonst werden sie übersprungen
 ```
 
-The test database user must be allowed to create databases. Each test file uses its own database. For example:
+Der Datenbankbenutzer für die Tests muss Datenbanken anlegen dürfen, denn jede Testdatei verwendet ihre eigene. Zum Beispiel:
 
 ```sh
-docker run -d --name auth-test-mariadb -e MARIADB_ROOT_PASSWORD=test -p 33306:3306 mariadb:11.4
+docker run -d --name auth-test-mariadb -e MARIADB_ROOT_PASSWORD=test -p 127.0.0.1:33306:3306 mariadb:11.4
 export TEST_DATABASE_URL=mariadb://root:test@127.0.0.1:33306/license_test
 ```
 
-`oidc-provider` is pinned to an exact version. The refresh grant wrapper uses two of its internal modules (`lib/helpers/grants.js` and `lib/actions/grants/refresh_token.js`), so check them before upgrading.
+`oidc-provider` ist auf eine exakte Version festgelegt. Der Wrapper für den Refresh-Grant verwendet zwei interne Module davon (`lib/helpers/grants.js` und `lib/actions/grants/refresh_token.js`). Vor einem Update müssen diese geprüft werden. Dasselbe gilt für das Überschreiben von `Client.prototype.compareClientSecret`, das die gehashten Client-Secrets prüft.
 
-This package works on its own: it must not import from sibling packages.
+Dieses Paket steht für sich allein: Es darf nichts aus den Nachbarpaketen importieren.

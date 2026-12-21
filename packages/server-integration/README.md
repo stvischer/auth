@@ -1,25 +1,29 @@
 # @stvischer/auth-server
 
-Integration for a customer's web server. It does these jobs:
+Integration für den Webserver eines Kunden. Das Paket übernimmt diese Aufgaben:
 
-- shows the login form;
-- relays logins and refreshes to the license server with the customer's client credentials;
-- validates access tokens on API requests;
-- receives back-channel logouts and pushes them to browsers over a session events WebSocket;
-- keeps users working while the license server is unreachable (offline fallback).
+- es zeigt das Anmeldeformular;
+- es leitet Anmeldungen und Token-Erneuerungen mit den Client-Zugangsdaten des Kunden an den Lizenzserver weiter;
+- es prüft Access-Tokens bei API-Anfragen;
+- es empfängt Back-Channel-Logouts und schickt sie über einen WebSocket für Sitzungsereignisse an die Browser;
+- es hält die Benutzer arbeitsfähig, während der Lizenzserver nicht erreichbar ist (Offline-Betrieb).
 
-Applications use `@stvischer/auth-client` against this server. The protocol is in [`docs/protocol.md`](../../docs/protocol.md).
+Anwendungen verwenden `@stvischer/auth-client` gegen diesen Server. Das Protokoll steht in [`docs/protocol.md`](../../docs/protocol.md).
 
-Requires Node.js 22.5 or later. It uses the built-in `node:sqlite` for the offline credential store, and optionally Redis when several instances run behind a load balancer. The core works with plain Node `http` and has no framework dependency.
+Voraussetzungen:
 
-## Usage
+- Node.js 22.5 oder neuer. Für den Offline-Passwortspeicher nutzt das Paket das eingebaute `node:sqlite`.
+- Redis ist optional. Es wird gebraucht, wenn mehrere Instanzen hinter einem Load-Balancer laufen.
+- Der Kern arbeitet mit reinem Node-`http` und hängt von keinem Framework ab.
+
+## Benutzung
 
 ```js
 import http from 'node:http';
 import { createAuthServer } from '@stvischer/auth-server';
 
 const auth = await createAuthServer({
-  serverId: process.env.SERVER_ID, // UUID of this customer server, from its .env
+  serverId: process.env.SERVER_ID, // UUID dieses Kunden-Servers, aus seiner .env
   issuer: 'https://license.example.com',
   audience: 'https://app.customer-a.example',
   clientId: 'customer-a',
@@ -27,21 +31,22 @@ const auth = await createAuthServer({
   stateDir: '/var/lib/customer-a/auth',
   offlineLogin: true,
   offlineStoreKey: process.env.OFFLINE_STORE_KEY,
+  trustedProxies: ['10.0.0.0/8'], // der eigene Reverse-Proxy
 });
 
 const server = http.createServer(async (req, res) => {
-  if (await auth.handle(req, res)) return; // /auth/* endpoints
+  if (await auth.handle(req, res)) return; // /auth/*-Endpunkte
   if (req.url.startsWith('/api/')) {
     const result = await auth.verifyRequest(req);
     if (!result.ok) {
       res.writeHead(result.status, { 'content-type': 'application/json', ...result.headers });
-      return res.end(JSON.stringify(result.body)); // 401 invalid_token | session_revoked, unchanged
+      return res.end(JSON.stringify(result.body)); // 401 invalid_token | session_revoked, unverändert weitergeben
     }
     // result.claims: sub, sid, customer_id, license_id, …
   }
   // …
 });
-auth.attach(server, { path: '/auth/events' }); // session events WebSocket
+auth.attach(server, { path: '/auth/events' }); // WebSocket für Sitzungsereignisse
 server.listen(8080);
 process.on('SIGTERM', async () => {
   await auth.close();
@@ -49,91 +54,140 @@ process.on('SIGTERM', async () => {
 });
 ```
 
-The sandbox customer server ([`sandbox/customer-server/`](../../sandbox/customer-server/)) is the reference example: `app.mjs` (routing), `server.mjs` (startup and shutdown) and `config.mjs` (environment variables to options).
+Der Kunden-Server der Sandbox ([`sandbox/customer-server/`](../../sandbox/customer-server/)) ist das Referenzbeispiel:
 
-API: `handle(req, res)` returns `true` for the routes it owns. Also `verifyRequest(req)`, `attach(server, { path })`, `status()` (the `/auth/status` body), `mode` (`online` or `offline`) and `close()`.
+- `app.mjs`: Routing
+- `server.mjs`: Start und Herunterfahren
+- `config.mjs`: Umgebungsvariablen in Optionen übersetzen
 
-### Endpoints
+API:
 
-| Route | Purpose |
+| Funktion | Bedeutung |
 | --- | --- |
-| `GET/POST /auth/authorize` | Login form (PKCE S256, `state`, `ofk`). Online it relays to the license server; offline it checks the local credential store |
-| `POST /auth/token` | Code exchange, and refresh relayed to the license server. Offline it answers `503 central_unavailable` |
-| `POST /auth/offline/token` | Offline continuation with a proof of the client's offline key |
-| `POST /auth/logout` | Logout, relayed to the license server when online and journaled otherwise |
-| `GET /auth/status` | Mode, lease, last sync and health |
-| `POST /auth/backchannel-logout` | Logout tokens from the license server |
-| `GET /auth/events` | Session events WebSocket: `auth`, `subscribed`, `session.revoked` (close 4001), `mode`, `reauth_required` |
+| `handle(req, res)` | Liefert `true` für die Routen, die das Paket selbst bedient |
+| `verifyRequest(req)` | Prüft das Access-Token einer API-Anfrage |
+| `attach(server, { path })` | Hängt den WebSocket für Sitzungsereignisse an den Server |
+| `status()` | Der Inhalt von `/auth/status` |
+| `mode` | `online` oder `offline` |
+| `close()` | Herunterfahren |
 
-## Offline fallback
+### Endpunkte
 
-A circuit breaker checks the license server. After `failuresToOffline` failed checks the server switches to **offline** and tells clients (`mode` message). After `successesToOnline` good checks it switches back.
+| Route | Zweck |
+| --- | --- |
+| `GET/POST /auth/authorize` | Anmeldeformular (PKCE S256, `state`, `ofk`). Online wird an den Lizenzserver weitergeleitet, offline gegen den lokalen Passwortspeicher geprüft |
+| `POST /auth/token` | Code-Austausch, und Refresh mit Weiterleitung an den Lizenzserver. Offline lautet die Antwort `503 central_unavailable` |
+| `POST /auth/offline/token` | Offline-Fortsetzung mit einem Nachweis über den Offline-Schlüssel des Clients |
+| `POST /auth/logout` | Abmeldung. Online wird sie an den Lizenzserver weitergeleitet, offline ins Journal geschrieben |
+| `GET /auth/status` | Modus, Lease, letzte Synchronisation und Zustand |
+| `POST /auth/backchannel-logout` | Logout-Tokens vom Lizenzserver |
+| `GET /auth/events` | WebSocket für Sitzungsereignisse: `auth`, `subscribed`, `session.revoked` (Close-Code 4001), `mode`, `reauth_required` |
 
-While offline:
+### Client-IP hinter einem Reverse-Proxy
 
-- **Continuation:** existing sessions keep working. `/auth/offline/token` issues short-lived tokens, signed by this server, against the last central access token. The client must sign a proof with the non-extractable key bound to the session (`ofk`), so a stolen token alone is useless. A session can continue for at most `offlineSessionMaxAgeSeconds` after its login.
-- **Offline login** (`offlineLogin: true`): users who have logged in **online at this server before** can log in with their password. It is checked against the local credential store: argon2id with a per-record salt, encrypted with AES-256-GCM under a key derived from `offlineStoreKey`, and bound to this server's UUID and the user's `sub`. The store holds only users linked to this server. Disabled accounts and password changes reach it through account sync. An offline login supersedes the user's other known sessions on this server.
-- **License lease:** nothing works offline without a valid signed lease. When the lease expires (its grace period is set per license), offline tokens and offline logins fail with `503 license_unavailable`.
-- **Journal:** offline logins, displacements and logouts are journaled. After recovery they are uploaded to the license server, which applies last-login-wins and may tell the server to revoke offline sessions. Continued sessions go back to central refresh. Sessions from an offline login get `reauth_required` after `reauthGraceSeconds`.
+Das Rate-Limit pro IP-Adresse und die an den Lizenzserver gemeldete Benutzer-IP beruhen auf der Adresse des Benutzers.
 
-**Security trade-offs.** Offline login means password verifiers live on the customer server. They are encrypted and bound to the server, but a compromise of the server and of its `offlineStoreKey` exposes them to offline guessing. Leave `offlineLogin` off unless the customer needs logins during outages. Switching it off deletes the stored records at the next start. While offline, single-session enforcement covers only this server: the license server can't see offline logins until the journal arrives, and then the newest login wins. The lease grace period bounds how long a server may run without the license server. Keep it as short as operations allow.
+- **Mit `trustedProxies`:** `X-Forwarded-For` wird nur gelesen, wenn die Verbindung von einem der aufgeführten Proxys kommt. Erlaubt sind IP-Adressen, CIDR-Bereiche und `loopback`. Die Kette wird dann von rechts gelesen, und der erste nicht vertrauenswürdige Eintrag gilt als Benutzeradresse.
+- **Ohne `trustedProxies`:** Es zählt die Adresse der Verbindung. Ein Benutzer kann sich also keine eigene Adresse ausdenken, um dem Rate-Limit zu entgehen.
+- Läuft der Server hinter einem Reverse-Proxy, **muss** `trustedProxies` gesetzt werden. Sonst teilen sich alle Benutzer das Rate-Limit des Proxys. Ein ignorierter Header wird einmal im Log gemeldet.
 
-### Credential store adapter
+## Offline-Betrieb
 
-The default is SQLite in `stateDir`. To use your own database, pass `credentialStore` with this shape (all async):
-`get(sub)`, `getByEmail(email)`, `put(record)`, `delete(sub)`, `deleteAll()`, `list()`, `getMeta(key)`, `setMeta(key, value)` and `close()`. Records are opaque: store their fields as given.
+Ein Circuit-Breaker prüft den Lizenzserver regelmäßig:
 
-### Several instances
+- Nach `failuresToOffline` fehlgeschlagenen Prüfungen wechselt der Server in den Modus **offline** und teilt das den Clients mit (Nachricht `mode`).
+- Nach `successesToOnline` erfolgreichen Prüfungen wechselt er zurück.
 
-Give all instances the same `SERVER_ID`, client credentials, `stateDir` contents (keys and credential store) and `redisUrl`. Redis carries the denylist, the offline-login cutoffs, the authorization codes and the WebSocket fan-out, so a back-channel logout at one instance reaches sockets on every instance.
+Im Offline-Modus gilt:
 
-## Options
+- **Fortsetzung:**
+  - Bestehende Sitzungen laufen weiter. `/auth/offline/token` stellt kurzlebige Tokens aus, die dieser Server signiert, auf Grundlage des letzten zentralen Access-Tokens.
+  - Der Client muss dafür einen Nachweis mit dem nicht exportierbaren Schlüssel unterschreiben, der an die Sitzung gebunden ist (`ofk`). Ein gestohlenes Token allein nützt deshalb nichts.
+  - Eine Sitzung darf höchstens `offlineSessionMaxAgeSeconds` nach ihrer Anmeldung weiterlaufen.
+- **Offline-Anmeldung** (`offlineLogin: true`):
+  - Benutzer, die sich **schon einmal online an diesem Server angemeldet haben**, können sich mit ihrem Passwort anmelden.
+  - Das Passwort wird gegen den lokalen Passwortspeicher geprüft: argon2id mit eigenem Salt pro Eintrag, verschlüsselt mit AES-256-GCM unter einem Schlüssel, der aus `offlineStoreKey` abgeleitet ist, und gebunden an die UUID dieses Servers und das `sub` des Benutzers.
+  - Der Speicher enthält nur Benutzer, die mit diesem Server verknüpft sind. Deaktivierte Accounts und geänderte Passwörter kommen über den Account-Sync an.
+  - Eine Offline-Anmeldung verdrängt die anderen bekannten Sitzungen des Benutzers auf diesem Server.
+- **Lizenz-Lease:** Ohne gültige, signierte Lease geht offline nichts. Läuft die Lease ab, schlagen Offline-Tokens und Offline-Anmeldungen mit `503 license_unavailable` fehl. Die Kulanzzeit wird pro Lizenz festgelegt.
+- **Journal:**
+  - Offline-Anmeldungen, Verdrängungen und Abmeldungen werden mitgeschrieben.
+  - Nach der Wiederherstellung werden sie zum Lizenzserver hochgeladen. Er wendet „letzte Anmeldung gewinnt“ an und kann den Server anweisen, Offline-Sitzungen zu beenden.
+  - Fortgesetzte Sitzungen kehren zum zentralen Refresh zurück.
+  - Sitzungen aus einer Offline-Anmeldung bekommen nach `reauthGraceSeconds` `reauth_required`.
 
-| Option | Default | Meaning |
+**Sicherheitsabwägungen**
+
+- **Offline-Anmeldung bedeutet: Passwort-Prüfwerte liegen auf dem Kunden-Server.**
+  - Sie sind verschlüsselt und an den Server gebunden. Wer aber den Server und seinen `offlineStoreKey` übernimmt, kann sie offline durchprobieren.
+  - `offlineLogin` deshalb ausgeschaltet lassen, solange der Kunde keine Anmeldungen während eines Ausfalls braucht. Beim Ausschalten werden die gespeicherten Einträge beim nächsten Start gelöscht.
+  - Der `offlineStoreKey` wird nur per HKDF in den Schlüssel umgewandelt, also nicht gestreckt. Er muss deshalb ein langer Zufallswert sein: mindestens 32 Zufallsbytes, z. B. `openssl rand -hex 32`.
+- **Die Einzelsitzung gilt offline nur für diesen Server.** Der Lizenzserver sieht Offline-Anmeldungen erst, wenn das Journal ankommt; dann gewinnt die neueste Anmeldung.
+- **Kulanzzeit der Lease:** Sie begrenzt, wie lange ein Server ohne Lizenzserver arbeiten darf. Sie sollte so kurz sein, wie der Betrieb es erlaubt.
+
+### Adapter für den Passwortspeicher
+
+Standard ist SQLite im `stateDir`. Für eine eigene Datenbank wird `credentialStore` mit dieser Form übergeben (alle Methoden asynchron):
+`get(sub)`, `getByEmail(email)`, `put(record)`, `delete(sub)`, `deleteAll()`, `list()`, `getMeta(key)`, `setMeta(key, value)` und `close()`. Einträge sind undurchsichtig: Ihre Felder werden so gespeichert, wie sie übergeben werden.
+
+### Mehrere Instanzen
+
+Alle Instanzen brauchen:
+
+- dieselbe `SERVER_ID`,
+- dieselben Client-Zugangsdaten,
+- denselben Inhalt von `stateDir` (Schlüssel und Passwortspeicher),
+- dieselbe `redisUrl`.
+
+Redis trägt die Sperrliste, die Sperrzeitpunkte der Offline-Anmeldungen, die Autorisierungscodes und die Verteilung der WebSocket-Nachrichten. So erreicht ein Back-Channel-Logout an einer Instanz die WebSockets auf allen Instanzen.
+
+## Optionen
+
+| Option | Standard | Bedeutung |
 | --- | --- | --- |
-| `serverId` | required | This server's UUID (`SERVER_ID`). Sent as `X-Server-Id` on every call |
-| `issuer` | required | License server URL |
-| `audience` | required | This customer's audience at the license server |
-| `clientId`, `clientSecret` | required | Client credentials at the license server |
-| `stateDir` | required | Offline signing key, JWKS cache, lease, runtime state, credential store |
-| `publicUrl` | `audience` | Public URL of this server: the issuer of offline tokens, and the `htu` of offline proofs |
-| `redirectUris` | `[]` | Extra redirect URIs besides those on `publicUrl`'s origin |
-| `offlineLogin` | `false` | Store credentials at online logins and allow offline logins |
-| `offlineStoreKey` | required with `offlineLogin` | At least 16 characters; keep it out of `stateDir` |
-| `credentialStore` | SQLite | Custom adapter (above) |
-| `redisUrl` | none | Shared state for several instances |
-| `rateLimits` | account 10/min, IP 30/min | Login form rate limits (offline logins included) |
-| `trustedProxies` | `[]` | Reverse proxies whose `X-Forwarded-For` is believed: IP addresses, CIDR ranges (`10.0.0.0/8`) or `loopback`. The client is the first untrusted address from the right. Without it the header is ignored, so behind a reverse proxy set it, or all users share the proxy's IP rate limit (a warning is logged once) |
-| `loginForm` | | `{ title, css, logoUrl }` theme for the form |
-| `allowInsecureLocalhost` | `false` | Development only: allow `http://` on `*.localhost`. Logs a warning |
-| `log`, `fetch` | console, global | Hooks |
+| `serverId` | Pflicht | UUID dieses Servers (`SERVER_ID`). Wird bei jedem Aufruf als `X-Server-Id` mitgeschickt |
+| `issuer` | Pflicht | Adresse des Lizenzservers |
+| `audience` | Pflicht | Audience dieses Kunden beim Lizenzserver |
+| `clientId`, `clientSecret` | Pflicht | Client-Zugangsdaten beim Lizenzserver |
+| `stateDir` | Pflicht | Offline-Signaturschlüssel, JWKS-Cache, Lease, Laufzeitzustand, Passwortspeicher |
+| `publicUrl` | `audience` | Öffentliche Adresse dieses Servers: Issuer der Offline-Tokens und `htu` der Offline-Nachweise |
+| `redirectUris` | `[]` | Weitere Redirect-URIs neben denen auf dem Origin von `publicUrl` |
+| `offlineLogin` | `false` | Bei Online-Anmeldungen Prüfwerte speichern und Offline-Anmeldungen erlauben |
+| `offlineStoreKey` | Pflicht mit `offlineLogin` | Mindestens 16 Zeichen, empfohlen 32 Zufallsbytes. Nicht im `stateDir` ablegen |
+| `credentialStore` | SQLite | Eigener Adapter (siehe oben) |
+| `redisUrl` | keiner | Gemeinsamer Zustand für mehrere Instanzen |
+| `rateLimits` | Account 10/min, IP 30/min | Rate-Limits des Anmeldeformulars (Offline-Anmeldungen eingeschlossen) |
+| `trustedProxies` | `[]` | Reverse-Proxys, deren `X-Forwarded-For` geglaubt wird: IP-Adressen, CIDR-Bereiche (`10.0.0.0/8`) oder `loopback`. Siehe [Client-IP](#client-ip-hinter-einem-reverse-proxy) |
+| `loginForm` | | Gestaltung des Formulars: `{ title, css, logoUrl }` |
+| `allowInsecureLocalhost` | `false` | Nur für die Entwicklung: `http://` auf `*.localhost` erlauben. Schreibt eine Warnung ins Log |
+| `log`, `fetch` | Konsole, global | Hooks |
 
-### Timers
+### Timer
 
-| Option | Default | What it controls |
+| Option | Standard | Was sie steuert |
 | --- | --- | --- |
-| `accessTokenTtlSeconds` | 300 | The license server's access token lifetime. Sizes how long revocations are kept |
-| `offlineTokenTtlSeconds` | 900 | Lifetime of offline access tokens |
-| `leaseFetchIntervalSeconds` | 3600 | Lease refresh while online |
-| `accountSyncIntervalSeconds` | = lease interval | Account sync while online |
-| `healthCheck.intervalSeconds` | 15 | License server health check |
-| `healthCheck.failuresToOffline` / `successesToOnline` | 3 / 2 | Hysteresis of the mode switch |
-| `healthCheck.timeoutMs` | 5000 | Timeout of one health check |
-| `offlineSessionMaxAgeSeconds` | 43200 (12 h) | How long after its login a session may continue offline |
-| `reauthGraceSeconds` | 600 | After recovery, how long offline-login sessions keep working before `reauth_required` |
-| `leewaySeconds` | 30 | Clock-skew leeway for token checks |
-| `jwksRefetchMinIntervalSeconds` | 30 | Rate limit for JWKS refetches on an unknown `kid` |
-| `authorizationCodeTtlSeconds` | 60 | Lifetime of authorization codes |
-| `webSocket.intervalSeconds` / `authTimeoutSeconds` | 30 / 10 | Ping interval (two missed pongs close the socket), and time allowed for the `auth` message |
+| `accessTokenTtlSeconds` | 300 | Lebensdauer des Access-Tokens beim Lizenzserver. Bestimmt, wie lange Widerrufe aufbewahrt werden |
+| `offlineTokenTtlSeconds` | 900 | Lebensdauer der Offline-Access-Tokens |
+| `leaseFetchIntervalSeconds` | 3600 | Erneuerung der Lease im Online-Betrieb |
+| `accountSyncIntervalSeconds` | = Lease-Intervall | Account-Sync im Online-Betrieb |
+| `healthCheck.intervalSeconds` | 15 | Zustandsprüfung des Lizenzservers |
+| `healthCheck.failuresToOffline` / `successesToOnline` | 3 / 2 | Hysterese des Moduswechsels |
+| `healthCheck.timeoutMs` | 5000 | Timeout einer einzelnen Zustandsprüfung |
+| `offlineSessionMaxAgeSeconds` | 43200 (12 h) | Wie lange nach ihrer Anmeldung eine Sitzung offline weiterlaufen darf |
+| `reauthGraceSeconds` | 600 | Wie lange Sitzungen aus einer Offline-Anmeldung nach der Wiederherstellung weiterlaufen, bevor `reauth_required` kommt |
+| `leewaySeconds` | 30 | Toleranz für Uhrzeitabweichungen bei der Tokenprüfung |
+| `jwksRefetchMinIntervalSeconds` | 30 | Mindestabstand zwischen JWKS-Abrufen bei unbekannter `kid` |
+| `authorizationCodeTtlSeconds` | 60 | Lebensdauer der Autorisierungscodes |
+| `webSocket.intervalSeconds` / `authTimeoutSeconds` | 30 / 10 | Ping-Intervall (zwei verpasste Pongs schließen den Socket) und Frist für die `auth`-Nachricht |
 
-Durations may be fractional, which the tests use to run timers in milliseconds.
+Zeitangaben dürfen Bruchteile sein. Die Tests nutzen das, um Timer im Millisekundenbereich laufen zu lassen.
 
-## Development
+## Entwicklung
 
 ```sh
-npm test   # Redis tests need TEST_REDIS_URL; skipped otherwise
+npm test   # Redis-Tests brauchen TEST_REDIS_URL; sonst werden sie übersprungen
 ```
 
-The tests run against a protocol fake of the license server (`test/fake-license-server.js`). The contract and E2E tests at the repo root run against the real one.
+Die Tests laufen gegen eine Protokoll-Attrappe des Lizenzservers (`test/fake-license-server.js`). Die Contract- und E2E-Tests im Wurzelverzeichnis des Repos laufen gegen den echten.
 
-This package works on its own: it must not import from sibling packages.
+Dieses Paket steht für sich allein: Es darf nichts aus den Nachbarpaketen importieren.
