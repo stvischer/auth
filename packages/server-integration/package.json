@@ -7,6 +7,22 @@
     ".": {
       "types": "./types/index.d.ts",
       "default": "./src/index.js"
+    },
+    "./express": {
+      "types": "./types/drivers/express.d.ts",
+      "default": "./src/drivers/express.js"
+    },
+    "./fastify": {
+      "types": "./types/drivers/fastify.d.ts",
+      "default": "./src/drivers/fastify.js"
+    },
+    "./koa": {
+      "types": "./types/drivers/koa.d.ts",
+      "default": "./src/drivers/koa.js"
+    },
+    "./fetch": {
+      "types": "./types/drivers/fetch.d.ts",
+      "default": "./src/drivers/fetch.js"
     }
   },
   "files": [
@@ -31,6 +47,26 @@
     "redis": "^5.12.5",
     "ws": "^8.23.1"
   },
+  "peerDependencies": {
+    "express": "^5",
+    "fastify": "^5",
+    "hono": "^4 || ^5",
+    "koa": "^2 || ^3"
+  },
+  "peerDependenciesMeta": {
+    "express": {
+      "optional": true
+    },
+    "fastify": {
+      "optional": true
+    },
+    "hono": {
+      "optional": true
+    },
+    "koa": {
+      "optional": true
+    }
+  },
   "types": "./types/index.d.ts",
   "publishConfig": {
     "registry": "https://npm.pkg.github.com",
@@ -40,5 +76,14 @@
     "type": "git",
     "url": "git+https://github.com/stvischer/auth.git",
     "directory": "packages/server-integration"
+  },
+  "devDependencies": {
+    "@fastify/websocket": "^11.3.8",
+    "@hono/node-server": "^2.1.13",
+    "@koa/bodyparser": "^6.1.0",
+    "express": "^5.3.0",
+    "fastify": "^5.12.10",
+    "hono": "^5.0.4",
+    "koa": "^3.3.1"
   }
 }

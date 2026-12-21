@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdtemp, readdir, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,13 +15,18 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const PACKAGES = [
   { dir: 'packages/license-server', name: '@stvischer/license-server', exports: ['createLicenseServer', 'runCli', 'protocol'] },
   { dir: 'packages/server-integration', name: '@stvischer/auth-server', exports: ['createAuthServer', 'resolveOptions', 'protocol', 'packageName'] },
+  // The framework drivers (http-drivers change). No framework is installed here: the subpaths must import anyway.
+  { name: '@stvischer/auth-server/express', exports: ['expressAuth'] },
+  { name: '@stvischer/auth-server/fastify', exports: ['fastifyAuth'] },
+  { name: '@stvischer/auth-server/koa', exports: ['koaAuth'] },
+  { name: '@stvischer/auth-server/fetch', exports: ['fetchAuth', 'honoAuth'] },
   { dir: 'packages/client', name: '@stvischer/auth-client', exports: ['createAuthClient', 'EventBus', 'protocol', 'packageName'] },
 ];
 
 test('packed tarballs install into an empty project and import', { timeout: 600000 }, async () => {
   const work = await mkdtemp(path.join(os.tmpdir(), 'auth-install-'));
   const tarballs = [];
-  for (const pkg of PACKAGES) {
+  for (const pkg of PACKAGES.filter((p) => p.dir)) {
     const { stdout } = await run('npm', ['pack', '--json', '--pack-destination', work], { cwd: path.join(ROOT, pkg.dir) });
     const [info] = JSON.parse(stdout);
     const files = info.files.map((f) => f.path);
@@ -42,6 +47,15 @@ test('packed tarballs install into an empty project and import', { timeout: 6000
   await run('mkdir', ['-p', project]);
   await writeFile(path.join(project, 'package.json'), JSON.stringify({ name: 'install-test', private: true, type: 'module' }));
   await run('npm', ['install', '--no-audit', '--no-fund', '--prefer-offline', ...tarballs], { cwd: project, maxBuffer: 16 * 1024 * 1024 });
+  // The frameworks are optional peers of @stvischer/auth-server: it must not pull any of them in.
+  // (koa is in node_modules anyway: oidc-provider, a dependency of the license server, uses it.)
+  const authServerPkg = JSON.parse(await readFile(path.join(project, 'node_modules/@stvischer/auth-server/package.json'), 'utf8'));
+  for (const framework of ['express', 'fastify', 'koa', 'hono']) {
+    assert.ok(!authServerPkg.dependencies?.[framework], `${framework} is not a dependency of @stvischer/auth-server`);
+    assert.equal(authServerPkg.peerDependenciesMeta?.[framework]?.optional, true, `${framework} is an optional peer`);
+  }
+  const installed = await readdir(path.join(project, 'node_modules'));
+  for (const framework of ['express', 'fastify', 'hono']) assert.ok(!installed.includes(framework), `${framework} is not installed`);
 
   const script = `
     const out = {};

@@ -17,6 +17,8 @@ export function createEventsHub({ options, authenticate, getMode, log }) {
   /** @type {Map<string, Set<import('ws').WebSocket>>} */
   const bySid = new Map();
   const { intervalSeconds, authTimeoutSeconds } = options.webSocket;
+  /** Every accepted connection, including those another WebSocket server handed over (accept). */
+  const clients = new Set();
 
   const send = (ws, message) => {
     if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(message));
@@ -30,7 +32,13 @@ export function createEventsHub({ options, authenticate, getMode, log }) {
     }
   }
 
-  wss.on('connection', (ws) => {
+  /**
+   * Takes over one connection: first-message auth, subscription, liveness. Used for upgrades through
+   * attach() and for sockets that another WebSocket server (e.g. @fastify/websocket) accepted.
+   * @param {import('ws').WebSocket} ws
+   */
+  function accept(ws) {
+    clients.add(ws);
     ws.missedPongs = 0;
     ws.on('pong', () => {
       ws.missedPongs = 0;
@@ -38,6 +46,7 @@ export function createEventsHub({ options, authenticate, getMode, log }) {
     const authTimer = setTimeout(() => ws.close(CLOSE_CODES.UNAUTHORIZED, 'authentication timeout'), authTimeoutSeconds * 1000);
     ws.once('close', () => {
       clearTimeout(authTimer);
+      clients.delete(ws);
       unsubscribe(ws);
     });
     ws.on('error', () => {});
@@ -75,11 +84,12 @@ export function createEventsHub({ options, authenticate, getMode, log }) {
       bySid.get(ws.sid).add(ws);
       send(ws, { type: WS_MESSAGES.SUBSCRIBED, sid: ws.sid, mode: getMode() });
     });
-  });
+  }
+  wss.on('connection', (ws) => accept(ws));
 
   // Liveness: ping every interval, terminate after two missed pongs.
   const pinger = setInterval(() => {
-    for (const ws of wss.clients) {
+    for (const ws of clients) {
       if (ws.missedPongs >= 2) {
         ws.terminate();
         continue;
@@ -93,6 +103,7 @@ export function createEventsHub({ options, authenticate, getMode, log }) {
   pinger.unref?.();
 
   return {
+    accept,
     /** Mounts the endpoint on an http.Server's upgrade event. */
     attach(server, { path = '/auth/events' } = {}) {
       server.on('upgrade', (req, socket, head) => {
@@ -116,16 +127,16 @@ export function createEventsHub({ options, authenticate, getMode, log }) {
       for (const ws of bySid.get(sid) ?? []) send(ws, message);
     },
     broadcastMode(mode) {
-      for (const ws of wss.clients) if (ws.sid) send(ws, { type: WS_MESSAGES.MODE, mode });
+      for (const ws of clients) if (ws.sid) send(ws, { type: WS_MESSAGES.MODE, mode });
     },
     connectionCount(sid) {
-      return sid ? (bySid.get(sid)?.size ?? 0) : wss.clients.size;
+      return sid ? (bySid.get(sid)?.size ?? 0) : clients.size;
     },
     async close() {
       clearInterval(pinger);
-      for (const ws of wss.clients) ws.close(1001, 'server shutting down');
+      for (const ws of clients) ws.close(1001, 'server shutting down');
       await new Promise((resolve) => wss.close(() => resolve(undefined)));
-      for (const ws of wss.clients) ws.terminate();
+      for (const ws of clients) ws.terminate();
     },
   };
 }

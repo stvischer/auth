@@ -36,9 +36,13 @@ export const FAST = {
 /**
  * Starts the fake license server (unless given) and an auth server on a plain http server.
  * Pass `port` to restart on the same port, so the public URL (the offline tokens' issuer) stays the same.
- * @param {{ fake?: any, options?: object, stateDir?: string, logs?: string[], port?: number }} [opts]
+ * Pass `mount` to serve the stack through a framework driver instead of plain `http` (see
+ * `test/drivers.test.js`). It gets the `http.Server` and the auth instance and must serve the auth
+ * endpoints, a guarded `GET /api/whoami` that returns the claims, 404 elsewhere, and the WebSocket.
+ * @param {{ fake?: any, options?: object, stateDir?: string, logs?: string[], port?: number,
+ *   mount?: (ctx: { server: import('node:http').Server, auth: any }) => Promise<(() => Promise<void>) | void> }} [opts]
  */
-export async function startStack({ fake, options = {}, stateDir, logs = [], port: listenPort = 0 } = {}) {
+export async function startStack({ fake, options = {}, stateDir, logs = [], port: listenPort = 0, mount = mountPlainHttp } = {}) {
   fake ??= await startFakeLicenseServer();
   stateDir ??= await mkdtemp(path.join(os.tmpdir(), 'auth-state-'));
   const server = http.createServer();
@@ -60,6 +64,28 @@ export async function startStack({ fake, options = {}, stateDir, logs = [], port
     healthCheck: { ...FAST.healthCheck, ...options.healthCheck },
     webSocket: { ...FAST.webSocket, ...options.webSocket },
   });
+  const unmount = await mount({ server, auth });
+  const base = `http://127.0.0.1:${port}`;
+  return {
+    fake,
+    auth,
+    server,
+    base,
+    publicUrl,
+    stateDir,
+    logs,
+    async stop({ keepFake = false } = {}) {
+      await unmount?.();
+      await auth.close();
+      server.closeAllConnections();
+      await new Promise((r) => server.close(r));
+      if (!keepFake) await fake.close();
+    },
+  };
+}
+
+/** The reference mount: the core on plain Node `http`, as the README shows it. */
+export async function mountPlainHttp({ server, auth }) {
   server.on('request', async (req, res) => {
     if (await auth.handle(req, res)) return;
     if (req.url === '/api/whoami') {
@@ -74,22 +100,6 @@ export async function startStack({ fake, options = {}, stateDir, logs = [], port
     res.writeHead(404).end();
   });
   auth.attach(server, { path: '/auth/events' });
-  const base = `http://127.0.0.1:${port}`;
-  return {
-    fake,
-    auth,
-    server,
-    base,
-    publicUrl,
-    stateDir,
-    logs,
-    async stop({ keepFake = false } = {}) {
-      await auth.close();
-      server.closeAllConnections();
-      await new Promise((r) => server.close(r));
-      if (!keepFake) await fake.close();
-    },
-  };
 }
 
 /** The client side of a login: PKCE pair and offline key. */

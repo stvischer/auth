@@ -1,6 +1,8 @@
 // createAuthServer(): the framework-neutral core of @stvischer/auth-server (design D2, D6, D7, D11, D13).
-// Endpoints are served by `handle(req, res)` (true when handled), the WebSocket by `attach()`,
-// and routes are protected with `verifyRequest(req)`.
+// Endpoints are served by `dispatch(request)` on a neutral request (design D1 of http-drivers) and,
+// for plain Node `http`, by `handle(req, res)` (true when handled). The WebSocket is mounted by
+// `attach()`, and routes are protected with `verifyRequest(req)` or `verifyAuthorization(header)`.
+// The framework drivers in ./drivers/ sit on top of `dispatch`.
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { decodeJwt, jwtVerify } from 'jose';
@@ -10,7 +12,21 @@ import { resolveOptions } from './config.js';
 import { createCredentialStore, createSqliteAdapter } from './credentials.js';
 import { createEventsHub } from './events-ws.js';
 import { createCircuitBreaker } from './health.js';
-import { bearer, bearerChallenge, clientIp, createTrustedProxies, HttpError, normalizeIp, readBody, sendError, sendHtml, sendJson } from './http-util.js';
+import {
+  bearer,
+  bearerChallenge,
+  bearerToken,
+  clientIp,
+  createTrustedProxies,
+  errorResponse,
+  htmlResponse,
+  HttpError,
+  jsonResponse,
+  normalizeIp,
+  readBody,
+  writeNodeResponse,
+} from './http-util.js';
+import { fromNodeRequest } from './neutral.js';
 import { createRateLimiter } from './rate-limit.js';
 import { createLeaseManager } from './lease.js';
 import { renderErrorPage, renderLoginForm } from './login-page.js';
@@ -89,7 +105,7 @@ export async function createAuthServer(rawOptions) {
   /** The end user's IP; says once when a proxy we don't trust sends X-Forwarded-For (all its users then share one limit). */
   const endUserIp = (req) => {
     const ip = clientIp(req, trustedProxies);
-    if (!warnedUntrustedProxy && req.headers['x-forwarded-for'] && ip === normalizeIp(req.socket?.remoteAddress)) {
+    if (!warnedUntrustedProxy && req.headers['x-forwarded-for'] && ip === normalizeIp(req.remoteAddress)) {
       const remote = ip;
       if (!trustedProxies.check(remote, remote.includes(':') ? 'ipv6' : 'ipv4')) {
         warnedUntrustedProxy = true;
@@ -155,8 +171,9 @@ export async function createAuthServer(rawOptions) {
     return { ok: true, claims, kind };
   }
 
-  async function verifyRequest(req) {
-    const token = bearer(req);
+  /** Checks the value of an `Authorization` header. The result is what verifyRequest returns. */
+  async function verifyAuthorization(header) {
+    const token = bearerToken(header);
     if (!token) {
       return {
         ok: false,
@@ -174,6 +191,9 @@ export async function createAuthServer(rawOptions) {
       body: { error: result.error, ...(result.description && { error_description: result.description }), ...(result.revoked && { reason: result.revoked }) },
     };
   }
+
+  /** @param {{ headers: Record<string, any> }} req a Node request or anything with lower-case headers */
+  const verifyRequest = (req) => verifyAuthorization(req.headers?.authorization);
 
   // ---------- mode, lease, sync, recovery ----------
 
@@ -307,22 +327,20 @@ export async function createAuthServer(rawOptions) {
     }
   }
 
-  function redirectWith(res, redirectUri, params) {
+  /** @returns {import('./http-util.js').NeutralResponse} */
+  function redirectTo(redirectUri, params) {
     const url = new URL(redirectUri);
     for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== null) url.searchParams.set(k, v);
-    res.writeHead(303, { location: url.href, 'cache-control': 'no-store' });
-    res.end();
+    return { status: 303, headers: { location: url.href, 'cache-control': 'no-store' }, body: null };
   }
 
   /**
-   * @param {import('node:http').ServerResponse} res
    * @param {any} request
    * @param {{ error?: string, username?: string, status?: number }} [opts]
    */
-  function showForm(res, request, opts = {}) {
+  function showForm(request, opts = {}) {
     const { error, username, status = 200 } = opts;
-    sendHtml(
-      res,
+    return htmlResponse(
       status,
       renderLoginForm({
         requestId: formSigner.sign(request),
@@ -335,20 +353,21 @@ export async function createAuthServer(rawOptions) {
     );
   }
 
-  async function getAuthorize(req, res, query) {
+  async function getAuthorize(req) {
+    const { query } = req;
     const redirectUri = query.get('redirect_uri');
     if (!redirectUri || !redirectAllowed(redirectUri)) {
-      return sendHtml(res, 400, renderErrorPage('Sign-in error', 'The application sent an unregistered redirect address (invalid_request).'));
+      return htmlResponse(400, renderErrorPage('Sign-in error', 'The application sent an unregistered redirect address (invalid_request).'));
     }
     const challenge = query.get('code_challenge');
     if (query.get('response_type') !== 'code' || !challenge || query.get('code_challenge_method') !== 'S256' || !THUMBPRINT.test(challenge)) {
-      return sendHtml(res, 400, renderErrorPage('Sign-in error', 'invalid_request: response_type=code with a PKCE S256 code_challenge is required.'));
+      return htmlResponse(400, renderErrorPage('Sign-in error', 'invalid_request: response_type=code with a PKCE S256 code_challenge is required.'));
     }
     const ofk = query.get('ofk') ?? undefined;
     if (ofk !== undefined && !THUMBPRINT.test(ofk)) {
-      return sendHtml(res, 400, renderErrorPage('Sign-in error', 'invalid_request: ofk must be a JWK thumbprint.'));
+      return htmlResponse(400, renderErrorPage('Sign-in error', 'invalid_request: ofk must be a JWK thumbprint.'));
     }
-    showForm(res, {
+    return showForm({
       redirectUri,
       state: query.get('state') ?? undefined,
       clientId: query.get('client_id') ?? undefined,
@@ -358,30 +377,30 @@ export async function createAuthServer(rawOptions) {
     });
   }
 
-  async function issueCode(res, request, tokenResponse, meta) {
+  async function issueCode(request, tokenResponse, meta) {
     const code = newCode();
     await codes.put(
       code,
       { tokens: tokenResponse, challenge: request.challenge, redirectUri: request.redirectUri, clientId: request.clientId, ...meta },
       options.authorizationCodeTtlSeconds,
     );
-    redirectWith(res, request.redirectUri, { code, state: request.state });
+    return redirectTo(request.redirectUri, { code, state: request.state });
   }
 
-  async function onlineLogin(req, res, request, username, password) {
+  async function onlineLogin(req, request, username, password) {
     let response;
     try {
       response = await central.relayLogin({ username, password, ofk: request.ofk, endUserIp: endUserIp(req) });
     } catch (error) {
       if (error instanceof CentralUnavailableError) {
         breaker.reportFailure(error);
-        return showForm(res, request, { error: 'The login service is temporarily unavailable. Please try again in a moment.', username, status: 503 });
+        return showForm(request, { error: 'The login service is temporarily unavailable. Please try again in a moment.', username, status: 503 });
       }
       if (error instanceof CentralError) {
-        if (error.error === ERRORS.INVALID_GRANT) return showForm(res, request, { error: 'Wrong e-mail or password.', username, status: 401 });
-        if (error.error === ERRORS.RATE_LIMITED) return showForm(res, request, { error: 'Too many attempts. Please wait a minute.', username, status: 429 });
+        if (error.error === ERRORS.INVALID_GRANT) return showForm(request, { error: 'Wrong e-mail or password.', username, status: 401 });
+        if (error.error === ERRORS.RATE_LIMITED) return showForm(request, { error: 'Too many attempts. Please wait a minute.', username, status: 429 });
         // License and server errors end the login: the application gets the OAuth error code.
-        return redirectWith(res, request.redirectUri, { error: error.error, error_description: error.description, state: request.state });
+        return redirectTo(request.redirectUri, { error: error.error, error_description: error.description, state: request.state });
       }
       throw error;
     }
@@ -402,19 +421,19 @@ export async function createAuthServer(rawOptions) {
       }
     }
     const { credentials_version: _cv, offline_login: _ol, ...tokenResponse } = response;
-    return issueCode(res, request, { ...tokenResponse, mode: MODES.ONLINE }, {});
+    return issueCode(request, { ...tokenResponse, mode: MODES.ONLINE }, {});
   }
 
-  async function offlineLoginFlow(req, res, request, username, password) {
+  async function offlineLoginFlow(req, request, username, password) {
     if (!credentials) {
-      return redirectWith(res, request.redirectUri, {
+      return redirectTo(request.redirectUri, {
         error: ERRORS.CENTRAL_LOGIN_UNAVAILABLE,
         error_description: 'Sign-in is unavailable while the central login service is unreachable.',
         state: request.state,
       });
     }
     if (!lease.valid()) {
-      return redirectWith(res, request.redirectUri, {
+      return redirectTo(request.redirectUri, {
         error: ERRORS.LICENSE_UNAVAILABLE,
         error_description: 'No valid license lease: offline sign-in is not allowed.',
         state: request.state,
@@ -422,13 +441,13 @@ export async function createAuthServer(rawOptions) {
     }
     const record = await credentials.verify(username, password);
     if (record === undefined) {
-      return showForm(res, request, {
+      return showForm(request, {
         error: 'Your first sign-in on this server needs the central login service, which is unreachable right now. Please try again later.',
         username,
         status: 503,
       });
     }
-    if (!record) return showForm(res, request, { error: 'Wrong e-mail or password.', username, status: 401 });
+    if (!record) return showForm(request, { error: 'Wrong e-mail or password.', username, status: 401 });
 
     // Offline single session (design D11.4): this login revokes the account's older sessions.
     const now = Date.now();
@@ -460,30 +479,30 @@ export async function createAuthServer(rawOptions) {
     const { token, expiresIn } = await tokens.issueOfflineToken(claims);
     const idToken = await tokens.issueOfflineIdToken({ sub, sid, claims: record.claims, authTime });
     log(`offline login of ${sub}`);
-    return issueCode(res, request, { access_token: token, token_type: 'Bearer', expires_in: expiresIn, id_token: idToken, mode: MODES.OFFLINE }, {});
+    return issueCode(request, { access_token: token, token_type: 'Bearer', expires_in: expiresIn, id_token: idToken, mode: MODES.OFFLINE }, {});
   }
 
-  async function postAuthorize(req, res) {
-    const body = await readBody(req);
+  async function postAuthorize(req) {
+    const body = await readBody(req.body, req.headers['content-type']);
     const request = formSigner.verify(body.request_id);
     if (!request || body.csrf !== request.csrf) {
-      return sendHtml(res, 400, renderErrorPage('Sign-in expired', 'This sign-in page has expired. Please go back to the application and try again.'));
+      return htmlResponse(400, renderErrorPage('Sign-in expired', 'This sign-in page has expired. Please go back to the application and try again.'));
     }
     const username = String(body.username ?? '')
       .trim()
       .toLowerCase();
     const password = String(body.password ?? '');
-    if (!username || !password) return showForm(res, request, { error: 'Please enter your e-mail and password.', username, status: 400 });
+    if (!username || !password) return showForm(request, { error: 'Please enter your e-mail and password.', username, status: 400 });
     const ip = endUserIp(req);
     if (!rateLimit(`account:${username}`, options.rateLimits.account) || !rateLimit(`ip:${ip}`, options.rateLimits.ip)) {
-      return showForm(res, request, { error: 'Too many attempts. Please wait a minute.', username, status: 429 });
+      return showForm(request, { error: 'Too many attempts. Please wait a minute.', username, status: 429 });
     }
-    if (breaker.mode === MODES.OFFLINE) return offlineLoginFlow(req, res, request, username, password);
-    return onlineLogin(req, res, request, username, password);
+    if (breaker.mode === MODES.OFFLINE) return offlineLoginFlow(req, request, username, password);
+    return onlineLogin(req, request, username, password);
   }
 
-  async function postToken(req, res) {
-    const body = await readBody(req);
+  async function postToken(req) {
+    const body = await readBody(req.body, req.headers['content-type']);
     if (body.grant_type === 'authorization_code') {
       const entry = typeof body.code === 'string' ? await codes.take(body.code) : null;
       if (!entry) throw new HttpError(400, ERRORS.INVALID_GRANT, 'authorization code is invalid, expired or already used');
@@ -492,7 +511,7 @@ export async function createAuthServer(rawOptions) {
       }
       if (body.redirect_uri !== entry.redirectUri) throw new HttpError(400, ERRORS.INVALID_GRANT, 'redirect_uri does not match');
       if (entry.clientId && body.client_id && body.client_id !== entry.clientId) throw new HttpError(400, ERRORS.INVALID_GRANT, 'client_id does not match');
-      return sendJson(res, 200, entry.tokens);
+      return jsonResponse(200, entry.tokens);
     }
     if (body.grant_type === 'refresh_token') {
       if (typeof body.refresh_token !== 'string' || !body.refresh_token) throw new HttpError(400, ERRORS.INVALID_REQUEST, 'refresh_token is required');
@@ -502,7 +521,7 @@ export async function createAuthServer(rawOptions) {
       try {
         const response = await central.refresh(body.refresh_token);
         const { credentials_version: _cv, offline_login: _ol, ...rest } = response;
-        return sendJson(res, 200, { ...rest, mode: MODES.ONLINE });
+        return jsonResponse(200, { ...rest, mode: MODES.ONLINE });
       } catch (error) {
         if (error instanceof CentralUnavailableError) {
           breaker.reportFailure(error);
@@ -521,8 +540,8 @@ export async function createAuthServer(rawOptions) {
     throw new HttpError(400, 'unsupported_grant_type', 'grant_type must be authorization_code or refresh_token');
   }
 
-  async function postOfflineToken(req, res) {
-    const body = await readBody(req);
+  async function postOfflineToken(req) {
+    const body = await readBody(req.body, req.headers['content-type']);
     if (typeof body.access_token !== 'string') throw new HttpError(400, ERRORS.INVALID_REQUEST, 'access_token is required');
     // Without a lease nothing works offline, not even token checks (there may be no JWKS yet either).
     if (breaker.mode === MODES.OFFLINE && !lease.valid()) throw new HttpError(503, ERRORS.LICENSE_UNAVAILABLE, 'no valid license lease');
@@ -567,11 +586,11 @@ export async function createAuthServer(rawOptions) {
     }
     await sessions.noteSession(claims.sub, claims.sid, started);
     const { token, expiresIn } = await tokens.issueOfflineToken(claims, { expiresAt: capAt });
-    return sendJson(res, 200, { access_token: token, token_type: 'Bearer', expires_in: expiresIn, mode: breaker.mode });
+    return jsonResponse(200, { access_token: token, token_type: 'Bearer', expires_in: expiresIn, mode: breaker.mode });
   }
 
-  async function postLogout(req, res) {
-    const body = await readBody(req);
+  async function postLogout(req) {
+    const body = await readBody(req.body, req.headers['content-type']);
     let sid;
     let sub;
     const token = bearer(req) ?? body.access_token;
@@ -601,11 +620,11 @@ export async function createAuthServer(rawOptions) {
         await persist();
       }
     }
-    return sendJson(res, 200, { ok: true, relayed });
+    return jsonResponse(200, { ok: true, relayed });
   }
 
-  async function postBackchannelLogout(req, res) {
-    const body = await readBody(req);
+  async function postBackchannelLogout(req) {
+    const body = await readBody(req.body, req.headers['content-type']);
     try {
       const { payload } = await jwtVerify(body.logout_token, central.getKey, {
         issuer: options.issuer,
@@ -618,13 +637,13 @@ export async function createAuthServer(rawOptions) {
         throw new Error('not a logout token');
       }
       if (payload.jti && !replayCheck(`bcl:${payload.jti}`, 300)) {
-        return sendJson(res, 200, { ok: true, duplicate: true });
+        return jsonResponse(200, { ok: true, duplicate: true });
       }
       await revokeSession(payload.sid, payload.reason ?? REVOCATION_REASONS.REVOKED, payload.sub);
-      return sendJson(res, 200, { ok: true });
+      return jsonResponse(200, { ok: true });
     } catch (error) {
       log('back-channel logout rejected:', error.message);
-      return sendJson(res, 400, { error: ERRORS.INVALID_REQUEST, error_description: 'invalid logout token' });
+      return jsonResponse(400, { error: ERRORS.INVALID_REQUEST, error_description: 'invalid logout token' });
     }
   }
 
@@ -645,36 +664,40 @@ export async function createAuthServer(rawOptions) {
   }
 
   const routes = {
-    [`GET ${PATHS.AUTHORIZE}`]: (req, res, url) => getAuthorize(req, res, url.searchParams),
+    [`GET ${PATHS.AUTHORIZE}`]: getAuthorize,
     [`POST ${PATHS.AUTHORIZE}`]: postAuthorize,
     [`POST ${PATHS.TOKEN}`]: postToken,
     [`POST ${PATHS.OFFLINE_TOKEN}`]: postOfflineToken,
     [`POST ${PATHS.LOGOUT}`]: postLogout,
     [`POST ${PATHS.BACKCHANNEL_LOGOUT}`]: postBackchannelLogout,
-    [`GET ${PATHS.STATUS}`]: (req, res) => sendJson(res, 200, status()),
+    [`GET ${PATHS.STATUS}`]: () => jsonResponse(200, status()),
   };
+  const ownedPaths = new Set(Object.keys(routes).map((r) => r.slice(r.indexOf(' ') + 1)));
 
-  /** Handles the package's endpoints. Returns false for paths it doesn't own. */
-  async function handle(req, res) {
-    const url = new URL(req.url ?? '/', 'http://local');
-    const route = routes[`${req.method} ${url.pathname}`] ?? (req.method === 'HEAD' && url.pathname === PATHS.STATUS ? routes[`GET ${PATHS.STATUS}`] : null);
-    if (!route) {
-      if (Object.keys(routes).some((r) => r.endsWith(` ${url.pathname}`))) {
-        sendJson(res, 405, { error: 'method_not_allowed' });
-        return true;
-      }
-      return false;
-    }
+  /**
+   * Serves the package's endpoints from a neutral request. Returns null for paths it doesn't own.
+   * Every error becomes a response here, so no driver hands one to a framework error handler.
+   * @param {import('./neutral.js').NeutralRequest} req
+   * @returns {Promise<import('./http-util.js').NeutralResponse | null>}
+   */
+  async function dispatch(req) {
+    if (!ownedPaths.has(req.path)) return null;
+    const route = routes[`${req.method} ${req.path}`] ?? (req.method === 'HEAD' && req.path === PATHS.STATUS ? routes[`GET ${PATHS.STATUS}`] : null);
+    if (!route) return jsonResponse(405, { error: 'method_not_allowed' });
     try {
-      await route(req, res, url);
+      return await route(req);
     } catch (error) {
-      if (error instanceof HttpError) {
-        sendError(res, error);
-      } else {
-        log('request failed', req.method, url.pathname, error);
-        if (!res.headersSent) sendJson(res, 500, { error: 'server_error' });
-      }
+      if (error instanceof HttpError) return errorResponse(error);
+      log('request failed', req.method, req.path, error);
+      return jsonResponse(500, { error: 'server_error' });
     }
+  }
+
+  /** Handles the package's endpoints on plain Node `http`. Returns false for paths it doesn't own. */
+  async function handle(req, res) {
+    const response = await dispatch(fromNodeRequest(req, { stream: req }));
+    if (!response) return false;
+    if (!res.headersSent) writeNodeResponse(res, response);
     return true;
   }
 
@@ -688,14 +711,16 @@ export async function createAuthServer(rawOptions) {
   let closed = false;
   return {
     handle,
+    dispatch,
     verifyRequest,
+    verifyAuthorization,
     attach: (server, opts) => hub.attach(server, opts),
     status,
     get mode() {
       return breaker.mode;
     },
     /** Low-level access for tests and adapters. */
-    internals: { breaker, lease, sessions, credentials, hub, runtime, tokens, central, maintenance, revokeSession },
+    internals: { breaker, lease, sessions, credentials, hub, runtime, tokens, central, maintenance, revokeSession, log },
     async close() {
       if (closed) return;
       closed = true;

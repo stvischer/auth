@@ -5,7 +5,7 @@ import { clientIp, createTrustedProxies } from '../src/http-util.js';
 import { createRateLimiter } from '../src/rate-limit.js';
 import { resolveOptions } from '../src/config.js';
 
-const req = (remoteAddress, xff) => ({ socket: { remoteAddress }, headers: xff === undefined ? {} : { 'x-forwarded-for': xff } });
+const req = (remoteAddress, xff) => ({ remoteAddress, headers: xff === undefined ? {} : { 'x-forwarded-for': xff } });
 
 describe('clientIp', () => {
   test('without trusted proxies X-Forwarded-For is ignored', () => {
