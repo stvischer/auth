@@ -1,0 +1,38 @@
+{
+  "name": "@scope/auth-server",
+  "version": "0.1.0",
+  "description": "Customer web server integration: OIDC relying party, JWT validation, session events WebSocket and offline fallback.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./types/index.d.ts",
+      "default": "./src/index.js"
+    }
+  },
+  "files": [
+    "src",
+    "types",
+    "README.md",
+    "CHANGELOG.md"
+  ],
+  "engines": {
+    "node": ">=22.5"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "build:types": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "prepack": "tsc -p tsconfig.json"
+  },
+  "license": "UNLICENSED",
+  "dependencies": {
+    "hash-wasm": "^4.13.0",
+    "jose": "^6.3.0",
+    "redis": "^5.12.5",
+    "ws": "^8.23.1"
+  },
+  "types": "./types/index.d.ts",
+  "publishConfig": {
+    "access": "restricted"
+  }
+}
