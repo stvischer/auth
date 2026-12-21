@@ -1,0 +1,43 @@
+{
+  "name": "@scope/license-server",
+  "version": "0.1.0",
+  "description": "Central license server: OAuth 2.0 Authorization Server and OpenID Provider with license checks and single-session enforcement.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./types/index.d.ts",
+      "default": "./src/index.js"
+    }
+  },
+  "files": [
+    "bin",
+    "src",
+    "types",
+    "README.md",
+    "CHANGELOG.md"
+  ],
+  "engines": {
+    "node": ">=22.5"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "build:types": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "prepack": "tsc -p tsconfig.json"
+  },
+  "license": "UNLICENSED",
+  "dependencies": {
+    "hash-wasm": "^4.13.0",
+    "jose": "^6.3.0",
+    "mariadb": "^3.5.5",
+    "oidc-provider": "9.16.0",
+    "redis": "^5.12.5"
+  },
+  "types": "./types/index.d.ts",
+  "publishConfig": {
+    "access": "restricted"
+  },
+  "bin": {
+    "license-server": "./bin/license-server.js"
+  }
+}
