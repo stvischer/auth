@@ -2,4 +2,37 @@
 
 ## 0.1.0-alpha.1 (unreleased)
 
-- Package skeleton.
+First alpha of the central license and auth server. It is meant for a pilot with a small number of customers. Interfaces and the database schema may still change before 1.0.
+
+### Requirements
+
+- Node.js 22.5 or later, MariaDB 11.4 or later (InnoDB). Redis is optional, for publishing session events.
+- Database migrations run automatically at startup. `license-server migrate` runs them on their own.
+
+### Features
+
+- **OIDC issuer for all customers:** discovery, JWKS, and ES256 access tokens. Signing keys rotate with `license-server keys rotate`, and a retired key stays published for `keyRotationOverlapSeconds`.
+- **Token endpoint for customer servers only:** the password relay grant and refresh. Each customer server authenticates with its client credentials and its server UUID (`X-Server-Id`). Browsers never talk to this server.
+- **Refresh tokens:** they rotate on every refresh. Reusing an old refresh token revokes the whole session.
+- **Single session per account:** a login revokes older sessions beyond the license's `maxSessions` (default 1). A transactional outbox delivers a signed back-channel logout to the customer server, retries with backoff and alerts on repeated failures. Revocations are also published on Redis when it is configured.
+- **License checks:** every login and refresh checks the account, the customer and the license.
+- **Offline support for customer servers:** a signed license lease per server, the accounts linked to that server, and journal upload after an outage (last login wins).
+- **Server identity:** each customer server's UUID is registered on first contact. An unknown UUID or clock drift raises an alert.
+- **Operator CLI:** seed file with `${VAR}` expansion; accounts (add, password, disable, enable); servers (list, block, unblock); licenses (show, suspend, resume, grace, expire); per-customer offline login.
+- **Monitoring:** `/healthz`, and Prometheus metrics at `/metrics`.
+
+### Security
+
+- **Client secrets are stored only as SHA-256 hashes** (`sha256:<hex>`) and compared in constant time. Plain-text secrets left by older installations are hashed by migration 2. Use long random secrets, for example `openssl rand -hex 32`.
+- **`/metrics` is off by default.** Set `METRICS_TOKEN` (at least 32 characters), and scrapers then send `Authorization: Bearer <token>`.
+- **Rate limits** apply per account, per end-user IP and per customer server. The end-user IP reported by a customer server is used only when it is a valid IP.
+- **Passwords** are hashed with argon2id. Logins for unknown accounts take the same time as for known ones.
+- **https is required** for the issuer and every registered URI. Plain http is allowed only on `*.localhost` with `ALLOW_INSECURE_LOCALHOST=true`, for development.
+
+### Known limitations
+
+- **One site per customer.** Several customer servers of the same customer share one back-channel URI, and tokens are not bound to a site. Multi-site support is planned (`multi-site-customers`).
+- **The per-account login limit counts by email address across all customers.** Many wrong passwords sent through one customer's server can block an account of another customer for the length of the window (default: 10 attempts per minute).
+- **`/healthz` returns the database error message** when the database is unreachable. Do not expose `/healthz` publicly.
+- **Clock-drift alerts rely on the time a customer server reports about itself** (`X-Server-Time`). A compromised customer server can hide its drift or trigger false alerts. Drift does not affect token validation.
+- **Tested on Linux only.** macOS and Windows/WSL2 are untested.
