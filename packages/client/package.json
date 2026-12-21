@@ -1,0 +1,33 @@
+{
+  "name": "@scope/auth-client",
+  "version": "0.1.0",
+  "description": "Client library: login, token handling, refresh, forced-logout event bus and multi-tab coordination.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./types/index.d.ts",
+      "default": "./src/index.js"
+    }
+  },
+  "files": [
+    "src",
+    "types",
+    "README.md",
+    "CHANGELOG.md"
+  ],
+  "engines": {
+    "node": ">=22.5"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "build:types": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "prepack": "tsc -p tsconfig.json"
+  },
+  "license": "UNLICENSED",
+  "types": "./types/index.d.ts",
+  "sideEffects": false,
+  "publishConfig": {
+    "access": "restricted"
+  }
+}
