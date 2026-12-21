@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0-alpha.1 (unreleased)
+## 0.1.0-alpha.1 (2026-12-21)
 
 First alpha of the central license and auth server. It is meant for a pilot with a small number of customers. Interfaces and the database schema may still change before 1.0.
 

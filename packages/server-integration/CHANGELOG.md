@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0-alpha.1 (unreleased)
+## 0.1.0-alpha.1 (2026-12-21)
 
 First alpha of the package that a customer's Node server installs to take part in central auth. It is meant for a pilot. Options and endpoints may still change before 1.0.
 
