@@ -1,0 +1,80 @@
+# Release (task 1.8): each package is released on its own tag:
+#   license-server@1.2.3  → @scope/license-server
+#   auth-server@1.2.3     → @scope/auth-server
+#   auth-client@1.2.3     → @scope/auth-client
+# The tag version must match the package.json version. The package is tested, packed, attached to
+# a GitHub release, and published when a registry is configured (repository variable NPM_REGISTRY,
+# secret NPM_TOKEN). The registry is chosen before the first publish (design: decisions, Q1).
+name: Release
+
+on:
+  push:
+    tags:
+      - 'license-server@*'
+      - 'auth-server@*'
+      - 'auth-client@*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    services:
+      mariadb:
+        image: mariadb:11.4
+        env:
+          MARIADB_ROOT_PASSWORD: test
+        ports: ['3306:3306']
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+      redis:
+        image: redis:7-alpine
+        ports: ['6379:6379']
+    env:
+      TEST_DATABASE_URL: mariadb://root:test@127.0.0.1:3306/license_test
+      TEST_REDIS_URL: redis://127.0.0.1:6379/0
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          registry-url: ${{ vars.NPM_REGISTRY }}
+
+      - name: Resolve package from tag
+        id: pkg
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          case "$tag" in
+            license-server@*) dir=license-server; version="${tag#license-server@}" ;;
+            auth-server@*)    dir=server-integration; version="${tag#auth-server@}" ;;
+            auth-client@*)    dir=client; version="${tag#auth-client@}" ;;
+            *) echo "unknown tag $tag"; exit 1 ;;
+          esac
+          actual=$(node -p "require('./packages/$dir/package.json').version")
+          if [ "$actual" != "$version" ]; then
+            echo "tag version $version does not match packages/$dir/package.json ($actual)"; exit 1
+          fi
+          echo "dir=$dir" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test -w packages/${{ steps.pkg.outputs.dir }}
+      - run: npm run test:contract
+
+      - name: Pack
+        run: npm pack -w packages/${{ steps.pkg.outputs.dir }} --pack-destination dist
+
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/*.tgz --title "$GITHUB_REF_NAME" --notes-file packages/${{ steps.pkg.outputs.dir }}/CHANGELOG.md
+
+      - name: Publish
+        if: ${{ vars.NPM_REGISTRY != '' }}
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: npm publish -w packages/${{ steps.pkg.outputs.dir }}
