@@ -1,0 +1,42 @@
+# Routes the sandbox hostnames. Caddy listens on the same port inside the
+# Docker network as on the host, so a URL works the same in both places.
+# CUSTOMER_A_UPSTREAMS lists customer A's instances: one by default, two under the `multi` profile.
+{
+	auto_https off
+}
+
+http://license.localhost:{$SANDBOX_HTTP_PORT:80} {
+	reverse_proxy license-server:3000
+}
+
+http://customer-a.localhost:{$SANDBOX_HTTP_PORT:80} {
+	# The session WebSocket goes through the uplink so it can be cut on its own (fault path `events`).
+	handle /auth/events* {
+		reverse_proxy uplink-a:8082
+	}
+	handle {
+		reverse_proxy {$CUSTOMER_A_UPSTREAMS:customer-a:3000} {
+			lb_policy round_robin
+		}
+	}
+}
+
+http://customer-b.localhost:{$SANDBOX_HTTP_PORT:80} {
+	handle /auth/events* {
+		reverse_proxy uplink-b:8082
+	}
+	handle {
+		reverse_proxy customer-b:3000
+	}
+}
+
+http://control.localhost:{$SANDBOX_HTTP_PORT:80} {
+	reverse_proxy control:3000
+}
+
+# Internal entry for customer A's uplink (back-channel and events proxies): spreads over its instances.
+http://:8090 {
+	reverse_proxy {$CUSTOMER_A_UPSTREAMS:customer-a:3000} {
+		lb_policy round_robin
+	}
+}

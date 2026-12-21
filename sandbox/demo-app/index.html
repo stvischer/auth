@@ -1,0 +1,117 @@
+<!doctype html>
+<!-- Sandbox demo app (test-environment section 8). Served by sandbox/customer-server at `/`;
+     the client library comes straight from packages/client/src at /vendor/auth-client/. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Auth sandbox demo</title>
+    <link rel="stylesheet" href="/app.css" />
+    <script type="importmap">
+      { "imports": { "@scope/auth-client": "/vendor/auth-client/index.js" } }
+    </script>
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <div id="offline-banner" class="banner" hidden>
+      Limited mode: the central login service is unreachable. You stay signed in; new sign-ins only work for users who signed in here before.
+    </div>
+    <header>
+      <h1><span id="customer-name">Customer</span> <small>auth sandbox demo</small></h1>
+      <p class="warning">Sandbox only: every password and key here is a public test value.</p>
+    </header>
+
+    <main>
+      <section class="card" id="session-card">
+        <h2>Session</h2>
+        <dl>
+          <dt>Logged in</dt>
+          <dd id="s-auth">…</dd>
+          <dt>User</dt>
+          <dd id="s-user">–</dd>
+          <dt>sub</dt>
+          <dd id="s-sub" class="mono">–</dd>
+          <dt>sid</dt>
+          <dd id="s-sid" class="mono">–</dd>
+          <dt>Issuer</dt>
+          <dd id="s-iss" class="mono">–</dd>
+          <dt>Token expires</dt>
+          <dd id="s-exp">–</dd>
+        </dl>
+      </section>
+
+      <section class="card" id="status-card">
+        <h2>Connection</h2>
+        <dl>
+          <dt>Mode</dt>
+          <dd><span id="c-mode" class="pill">online</span></dd>
+          <dt>WebSocket</dt>
+          <dd><span id="c-ws" class="pill">–</span></dd>
+          <dt>Tab role</dt>
+          <dd><span id="c-role" class="pill">–</span></dd>
+        </dl>
+      </section>
+
+      <section class="card" id="actions">
+        <h2>Actions</h2>
+        <div class="buttons">
+          <button id="b-login">Log in</button>
+          <button id="b-logout">Log out</button>
+          <button id="b-whoami">Call /api/whoami</button>
+          <span class="inline"
+            ><button id="b-slow">Call /api/slow</button> <input id="slow-ms" type="number" value="2000" min="0" max="30000" step="500" /> ms</span
+          >
+          <button id="b-tab">Open new tab</button>
+        </div>
+        <h3>Last API response</h3>
+        <pre id="api-result" class="mono">–</pre>
+      </section>
+
+      <section class="card" id="fault-panel">
+        <h2>Faults <small>(this customer)</small></h2>
+        <div class="row">
+          <label
+            >Path
+            <select id="f-path">
+              <option>license</option>
+              <option>backchannel</option>
+              <option>events</option>
+            </select></label
+          >
+          <label
+            >Fault
+            <select id="f-kind">
+              <option>cut</option>
+              <option>hang</option>
+              <option>latency</option>
+            </select></label
+          >
+          <label>ms <input id="f-ms" type="number" value="3000" min="1" max="60000" /></label>
+          <button id="f-set">Set</button>
+          <button id="f-clear">Clear all</button>
+        </div>
+        <div class="row">
+          <span>License:</span>
+          <button id="l-suspend">Suspend</button>
+          <button id="l-resume">Resume</button>
+          <label>Grace <input id="l-grace" value="10m" size="6" /></label>
+          <button id="l-grace-set">Set grace</button>
+          <span id="l-status" class="muted"></span>
+        </div>
+        <ul id="fault-list" class="mono"></ul>
+        <p class="muted">Clock skew is set from the CLI (<code>npm run sandbox -- fault clock +2h --customer a</code>) and shown here read-only.</p>
+      </section>
+
+      <section class="card wide" id="event-log-card">
+        <h2>Event log <button id="log-clear" class="small">Clear</button></h2>
+        <ol id="event-log" class="mono" reversed></ol>
+      </section>
+    </main>
+
+    <dialog id="dlg">
+      <h2 id="dlg-title"></h2>
+      <p id="dlg-text"></p>
+      <form method="dialog"><button value="close">Close</button> <button id="dlg-login" value="login">Log in again</button></form>
+    </dialog>
+  </body>
+</html>

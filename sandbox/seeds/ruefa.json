@@ -1,0 +1,49 @@
+{
+  "$comment": "Sandbox seed data: two companies, both named Ruefa, told apart only by their UUID. `sandbox` maps each company to its customer server slot (a = customer-a.localhost, b = customer-b.localhost) for the sandbox CLI and control service; the license server ignores it. ${VAR} placeholders are expanded from the environment by the seeding step. Every password here is a public test value.",
+  "sandboxDefaultPassword": "!!Abcd123",
+  "customers": [
+    {
+      "id": "66b9ea1b-399f-4d1b-8095-aabe2e825a9c",
+      "name": "Ruefa",
+      "sandbox": "a",
+      "license": {
+        "status": "active",
+        "maxSessions": 1,
+        "leaseGracePeriodSeconds": "${LEASE_GRACE_PERIOD_S}"
+      },
+      "client": {
+        "clientId": "customer-a",
+        "clientSecret": "${CUSTOMER_A_CLIENT_SECRET}",
+        "audience": "${CUSTOMER_A_ORIGIN}",
+        "redirectUris": ["${CUSTOMER_A_ORIGIN}/callback"],
+        "postLogoutRedirectUris": ["${CUSTOMER_A_ORIGIN}/"],
+        "backchannelLogoutUri": "http://backchannel-a:8081/auth/backchannel-logout",
+        "offlineLogin": true
+      },
+      "accounts": [
+        { "email": "alice@a.test", "password": "!!Abcd123", "name": "Alice (Ruefa, customer A)" },
+        { "email": "bob@a.test", "password": "!!Abcd123", "name": "Bob (Ruefa, customer A)" }
+      ]
+    },
+    {
+      "id": "06315731-a391-4159-a397-91accf345e59",
+      "name": "Ruefa",
+      "sandbox": "b",
+      "license": {
+        "status": "active",
+        "maxSessions": 1,
+        "leaseGracePeriodSeconds": "${LEASE_GRACE_PERIOD_S}"
+      },
+      "client": {
+        "clientId": "customer-b",
+        "clientSecret": "${CUSTOMER_B_CLIENT_SECRET}",
+        "audience": "${CUSTOMER_B_ORIGIN}",
+        "redirectUris": ["${CUSTOMER_B_ORIGIN}/callback"],
+        "postLogoutRedirectUris": ["${CUSTOMER_B_ORIGIN}/"],
+        "backchannelLogoutUri": "http://backchannel-b:8081/auth/backchannel-logout",
+        "offlineLogin": false
+      },
+      "accounts": [{ "email": "carol@b.test", "password": "!!Abcd123", "name": "Carol (Ruefa, customer B)" }]
+    }
+  ]
+}

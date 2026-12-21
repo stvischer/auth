@@ -1,0 +1,146 @@
+:root {
+  font-family: system-ui, sans-serif;
+  color: #1d2330;
+  background: #f4f6fa;
+}
+body {
+  margin: 0;
+}
+header,
+main {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 0 1rem;
+}
+header h1 small {
+  font-weight: normal;
+  color: #667;
+  font-size: 0.9rem;
+}
+.warning {
+  color: #8a1c1c;
+  font-size: 0.85rem;
+}
+main {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(330px, 1fr));
+  gap: 1rem;
+  padding-bottom: 2rem;
+}
+.card {
+  background: #fff;
+  border-radius: 8px;
+  padding: 0.5rem 1rem 1rem;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+}
+.card.wide {
+  grid-column: 1 / -1;
+}
+h2 {
+  font-size: 1.05rem;
+}
+dl {
+  display: grid;
+  grid-template-columns: 8rem 1fr;
+  gap: 0.3rem 0.5rem;
+  margin: 0;
+}
+dt {
+  color: #667;
+}
+dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.mono {
+  font-family: ui-monospace, monospace;
+  font-size: 0.82rem;
+}
+.pill {
+  display: inline-block;
+  padding: 0.1rem 0.5rem;
+  border-radius: 99px;
+  background: #e8ebf2;
+}
+.ok {
+  color: #11632e;
+}
+.pill.ok {
+  background: #dff3e5;
+}
+.warn,
+.pill.warn {
+  background: #fff1cc;
+  color: #6b4b00;
+}
+.bad {
+  color: #8a1c1c;
+}
+.pill.bad {
+  background: #fdecec;
+}
+.muted {
+  color: #889;
+}
+.buttons,
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  margin-bottom: 0.5rem;
+}
+button {
+  padding: 0.35rem 0.8rem;
+  border: 0;
+  border-radius: 6px;
+  background: #2457d6;
+  color: #fff;
+  cursor: pointer;
+}
+button:disabled {
+  background: #a9b6d6;
+  cursor: default;
+}
+button.small {
+  padding: 0.1rem 0.5rem;
+  font-size: 0.8rem;
+  margin-left: 0.5rem;
+}
+input[type='number'] {
+  width: 6rem;
+}
+pre {
+  background: #f4f6fa;
+  padding: 0.5rem;
+  border-radius: 6px;
+  max-height: 16rem;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+#event-log {
+  max-height: 22rem;
+  overflow: auto;
+  padding-left: 2.5rem;
+}
+.ev-forcedLogout,
+.ev-reauthRequired,
+.ev-error {
+  color: #8a1c1c;
+}
+.ev-modeChanged {
+  color: #6b4b00;
+}
+.banner {
+  background: #fff1cc;
+  color: #6b4b00;
+  padding: 0.6rem 1rem;
+  text-align: center;
+  font-weight: 600;
+}
+dialog {
+  border: 0;
+  border-radius: 8px;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.25);
+  max-width: 28rem;
+}

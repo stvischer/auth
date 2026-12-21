@@ -1,0 +1,13 @@
+# `multi` profile (change customer-server, design C10): a second instance of customer A.
+# Used as `docker compose -f compose.yaml -f compose.multi.yaml --profile multi …`
+# (`npm run sandbox -- up --profile multi`). Both instances share SERVER_ID, the state volume and
+# one Redis database for the denylist, codes and WebSocket fan-out. Online use only: see README.
+services:
+  customer-a:
+    environment:
+      REDIS_URL: redis://redis:6379/1
+    depends_on:
+      redis: { condition: service_healthy }
+  proxy:
+    environment:
+      CUSTOMER_A_UPSTREAMS: customer-a:3000 customer-a-2:3000
