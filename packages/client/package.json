@@ -1,5 +1,5 @@
 {
-  "name": "@scope/auth-client",
+  "name": "@stvischer/auth-client",
   "version": "0.1.0",
   "description": "Client library: login, token handling, refresh, forced-logout event bus and multi-tab coordination.",
   "type": "module",

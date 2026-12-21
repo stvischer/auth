@@ -4,9 +4,9 @@ This monorepo is a central license server and two libraries. Together they give 
 
 | Package | Runs on | Role |
 | --- | --- | --- |
-| [`@scope/license-server`](packages/license-server) | central host | OAuth 2.0 / OpenID Provider (`oidc-provider`) with licenses, single-session enforcement, back-channel logout, leases and account sync |
-| [`@scope/auth-server`](packages/server-integration) | each customer's web server | Login form, relay to the license server, token checks, session events WebSocket, offline fallback |
-| [`@scope/auth-client`](packages/client) | browser SPAs and Node | PKCE login, token refresh, offline continuation, forced-logout events, shared session across tabs |
+| [`@stvischer/license-server`](packages/license-server) | central host | OAuth 2.0 / OpenID Provider (`oidc-provider`) with licenses, single-session enforcement, back-channel logout, leases and account sync |
+| [`@stvischer/auth-server`](packages/server-integration) | each customer's web server | Login form, relay to the license server, token checks, session events WebSocket, offline fallback |
+| [`@stvischer/auth-client`](packages/client) | browser SPAs and Node | PKCE login, token refresh, offline continuation, forced-logout events, shared session across tabs |
 
 The wire protocol (headers, grants, claims, messages, error codes) is in [`docs/protocol.md`](docs/protocol.md). The specs are in [`openspec/specs`](openspec/specs). The design and its decisions (D1–D13) are in [`openspec/changes/archive/2026-12-21-add-central-auth-single-session/design.md`](openspec/changes/archive/2026-12-21-add-central-auth-single-session/design.md).
 
@@ -33,10 +33,10 @@ browser tabs (auth-client)  ──PKCE, /auth/*──────────►
    - `backchannelLogoutUri`: `https://<customer server>/auth/backchannel-logout`;
    - `offlineLogin`: on or off;
    - the license's `leaseGracePeriodSeconds`.
-2. **Customer server:** generate a UUID for the server (`uuidgen`) and put it into its `.env` as `SERVER_ID`, together with the issuer URL, client id and secret, a state directory, and `OFFLINE_STORE_KEY` if offline login is on. Mount `@scope/auth-server` as shown in its [README](packages/server-integration/README.md): `handle()` for `/auth/*`, `verifyRequest()` on API routes, and `attach()` for the WebSocket.
+2. **Customer server:** generate a UUID for the server (`uuidgen`) and put it into its `.env` as `SERVER_ID`, together with the issuer URL, client id and secret, a state directory, and `OFFLINE_STORE_KEY` if offline login is on. Mount `@stvischer/auth-server` as shown in its [README](packages/server-integration/README.md): `handle()` for `/auth/*`, `verifyRequest()` on API routes, and `attach()` for the WebSocket.
 3. Try the integration in the [sandbox](sandbox/README.md) first: `sandbox/customer-server` is the reference customer server.
 4. **First start online:** the server registers its UUID at the license server on its first call; the license server alerts `new_server_uuid`. Check `GET /auth/status`: `lease.valid` must be `true` before relying on the fallback. Offline login works for a user only after that user's first online login at this server.
-5. **Application:** use `@scope/auth-client` with `serverUrl` set to the customer server (see the [client README](packages/client/README.md)), and handle `forcedLogout`, `modeChanged` and `reauthRequired` in the UI.
+5. **Application:** use `@stvischer/auth-client` with `serverUrl` set to the customer server (see the [client README](packages/client/README.md)), and handle `forcedLogout`, `modeChanged` and `reauthRequired` in the UI.
 6. Several instances of one customer server share the same `SERVER_ID`, state directory and a Redis (`redisUrl`).
 
 ## Fallback configuration and its trade-offs

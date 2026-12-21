@@ -1,4 +1,4 @@
-// Public API of @scope/license-server.
+// Public API of @stvischer/license-server.
 export { createLicenseServer } from './server.js';
 export { resolveOptions, DEFAULTS, ConfigurationError } from './config.js';
 export { createPool, migrate, transaction } from './db/index.js';
@@ -9,4 +9,4 @@ export * as admin from './admin.js';
 export * as protocol from './protocol.js';
 
 /** npm package name, used by the contract test and the sandbox. */
-export const packageName = '@scope/license-server';
+export const packageName = '@stvischer/license-server';

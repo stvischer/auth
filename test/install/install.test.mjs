@@ -13,9 +13,9 @@ import { promisify } from 'node:util';
 const run = promisify(execFile);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const PACKAGES = [
-  { dir: 'packages/license-server', name: '@scope/license-server', exports: ['createLicenseServer', 'runCli', 'protocol'] },
-  { dir: 'packages/server-integration', name: '@scope/auth-server', exports: ['createAuthServer', 'resolveOptions', 'protocol', 'packageName'] },
-  { dir: 'packages/client', name: '@scope/auth-client', exports: ['createAuthClient', 'EventBus', 'protocol', 'packageName'] },
+  { dir: 'packages/license-server', name: '@stvischer/license-server', exports: ['createLicenseServer', 'runCli', 'protocol'] },
+  { dir: 'packages/server-integration', name: '@stvischer/auth-server', exports: ['createAuthServer', 'resolveOptions', 'protocol', 'packageName'] },
+  { dir: 'packages/client', name: '@stvischer/auth-client', exports: ['createAuthClient', 'EventBus', 'protocol', 'packageName'] },
 ];
 
 test('packed tarballs install into an empty project and import', { timeout: 600000 }, async () => {

@@ -1,6 +1,6 @@
-# @scope/auth-client
+# @stvischer/auth-client
 
-Client library for applications that sign in through a customer server running `@scope/auth-server`.
+Client library for applications that sign in through a customer server running `@stvischer/auth-server`.
 
 It covers login with Authorization Code + PKCE, keeps access tokens in memory, and refreshes them. When the license server is unreachable it continues the session offline. It holds the session events WebSocket and turns every way a session can end into one event bus. In browsers, all tabs of one origin share one session.
 
@@ -11,7 +11,7 @@ The library talks **only to its customer server** (`serverUrl`), never to the li
 ## Usage
 
 ```js
-import { createAuthClient } from '@scope/auth-client';
+import { createAuthClient } from '@stvischer/auth-client';
 
 const client = createAuthClient({
   serverUrl: 'https://app.customer-a.example', // the customer server

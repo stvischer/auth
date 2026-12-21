@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The sandbox's reference customer server: a plain Node `http` app that mounts `@scope/auth-server`, protects a demo API, serves the demo app and the client library, and reports health.
+The sandbox's reference customer server: a plain Node `http` app that mounts `@stvischer/auth-server`, protects a demo API, serves the demo app and the client library, and reports health.
 
 ## Requirements
 
@@ -33,8 +33,8 @@ The sandbox SHALL run customer A and customer B from the same customer-server co
 - **WHEN** the customer server starts
 - **THEN** the logged configuration shows the issuer, public URL, client id and timing values, and shows the client secret and offline store key only as masked values
 
-### Requirement: Auth endpoints come from `@scope/auth-server`
-The customer server SHALL hand every request under `/auth/` and every WebSocket upgrade on `/auth/events` to `@scope/auth-server`, and SHALL NOT implement any authentication, token, revocation or offline-fallback logic itself. This includes the login form and token endpoints (`/auth/authorize`, `/auth/token`, `/auth/logout`), `/auth/status`, the back-channel logout endpoint, `/auth/events` and `/auth/offline/*`.
+### Requirement: Auth endpoints come from `@stvischer/auth-server`
+The customer server SHALL hand every request under `/auth/` and every WebSocket upgrade on `/auth/events` to `@stvischer/auth-server`, and SHALL NOT implement any authentication, token, revocation or offline-fallback logic itself. This includes the login form and token endpoints (`/auth/authorize`, `/auth/token`, `/auth/logout`), `/auth/status`, the back-channel logout endpoint, `/auth/events` and `/auth/offline/*`.
 
 #### Scenario: Status reports the central issuer
 - **WHEN** the stack is up and the license server is reachable
@@ -42,7 +42,7 @@ The customer server SHALL hand every request under `/auth/` and every WebSocket 
 
 #### Scenario: Login form
 - **WHEN** the demo app starts a login at customer A
-- **THEN** the browser shows the login form served by `@scope/auth-server` at `http://customer-a.localhost/auth/authorize`
+- **THEN** the browser shows the login form served by `@stvischer/auth-server` at `http://customer-a.localhost/auth/authorize`
 
 #### Scenario: Back-channel logout through the uplink
 - **WHEN** the license server sends a validly signed logout token for a session of customer A to `http://backchannel-a:8081/auth/backchannel-logout`
@@ -50,14 +50,14 @@ The customer server SHALL hand every request under `/auth/` and every WebSocket 
 
 #### Scenario: Session WebSocket
 - **WHEN** the demo app opens `ws://customer-a.localhost/auth/events` and sends a valid auth message
-- **THEN** it receives a `subscribed` message from `@scope/auth-server`
+- **THEN** it receives a `subscribed` message from `@stvischer/auth-server`
 
 #### Scenario: Upgrade on another path
 - **WHEN** a client requests a WebSocket upgrade on any path other than `/auth/events`
 - **THEN** the customer server answers `404` and closes the connection
 
 ### Requirement: Protected whoami endpoint
-The customer server SHALL protect `GET /api/whoami` with `@scope/auth-server`'s request verification. On success it MUST return JSON with the token's `sub`, `sid`, `iss`, `amr` (an empty list when the token has none), `srv` (when present), `exp`, the expiry as an ISO time, and the name of the customer-server instance that answered.
+The customer server SHALL protect `GET /api/whoami` with `@stvischer/auth-server`'s request verification. On success it MUST return JSON with the token's `sub`, `sid`, `iss`, `amr` (an empty list when the token has none), `srv` (when present), `exp`, the expiry as an ISO time, and the name of the customer-server instance that answered.
 
 #### Scenario: Valid central token
 - **WHEN** a logged-in user at customer A calls `GET /api/whoami` with a valid access token
@@ -68,7 +68,7 @@ The customer server SHALL protect `GET /api/whoami` with `@scope/auth-server`'s 
 - **THEN** the response is `200`, `iss` is customer A's offline issuer and `amr` contains `"offline"`
 
 ### Requirement: Protected slow endpoint
-The customer server SHALL protect `GET /api/slow?ms=<n>` with `@scope/auth-server`'s request verification, check the token before waiting, and answer after `n` milliseconds. `n` MUST be an integer from 0 to 30000; any other value MUST be answered with `400`. When the client disconnects before the wait is over, the server MUST stop waiting.
+The customer server SHALL protect `GET /api/slow?ms=<n>` with `@stvischer/auth-server`'s request verification, check the token before waiting, and answer after `n` milliseconds. `n` MUST be an integer from 0 to 30000; any other value MUST be answered with `400`. When the client disconnects before the wait is over, the server MUST stop waiting.
 
 #### Scenario: Slow call
 - **WHEN** a logged-in user calls `GET /api/slow?ms=2000`
@@ -87,11 +87,11 @@ The customer server SHALL protect `GET /api/slow?ms=<n>` with `@scope/auth-serve
 - **THEN** the customer server releases the call's timer, and no response is written for it
 
 ### Requirement: Auth errors are passed through unchanged
-For every protected `/api/` route, when `@scope/auth-server` rejects the request, the customer server SHALL answer with exactly the status, headers and body the package returns, including `WWW-Authenticate`.
+For every protected `/api/` route, when `@stvischer/auth-server` rejects the request, the customer server SHALL answer with exactly the status, headers and body the package returns, including `WWW-Authenticate`.
 
 #### Scenario: No token
 - **WHEN** `GET /api/whoami` is called without an `Authorization` header
-- **THEN** the response is `401` with the `WWW-Authenticate` header produced by `@scope/auth-server`
+- **THEN** the response is `401` with the `WWW-Authenticate` header produced by `@stvischer/auth-server`
 
 #### Scenario: Displaced session
 - **WHEN** `GET /api/whoami` is called with the token of a displaced session
@@ -125,7 +125,7 @@ The customer server SHALL serve `sandbox/demo-app/` at `/` (with `/` meaning `in
 - **THEN** the response is `404` with `{"error":"not_found"}`
 
 ### Requirement: Health check independent of the license server
-The customer server SHALL answer `GET /healthz` with `200` as soon as it listens, whatever its auth mode. It MUST start and become healthy while the license server is unreachable, as long as `@scope/auth-server` can start from its cached state or from scratch in offline mode.
+The customer server SHALL answer `GET /healthz` with `200` as soon as it listens, whatever its auth mode. It MUST start and become healthy while the license server is unreachable, as long as `@stvischer/auth-server` can start from its cached state or from scratch in offline mode.
 
 #### Scenario: License server down at start
 - **WHEN** the license server is stopped and customer A is restarted
@@ -136,7 +136,7 @@ The customer server SHALL answer `GET /healthz` with `200` as soon as it listens
 - **THEN** Compose still reports customer A as healthy, and `sandbox status` shows it as `offline`
 
 ### Requirement: Persistent state per customer
-Each customer server SHALL keep the state of `@scope/auth-server` (offline signing key, JWKS cache, lease, denylist snapshot, credential store, journal) in a named volume for that customer, outside the read-only repository mount. The state MUST survive restarts and `sandbox down`/`up`, and MUST be removed by `sandbox reset`.
+Each customer server SHALL keep the state of `@stvischer/auth-server` (offline signing key, JWKS cache, lease, denylist snapshot, credential store, journal) in a named volume for that customer, outside the read-only repository mount. The state MUST survive restarts and `sandbox down`/`up`, and MUST be removed by `sandbox reset`.
 
 #### Scenario: Restart keeps keys and lease
 - **WHEN** customer A has fetched a lease and is then restarted by an edit in `packages/server-integration/src`
@@ -151,7 +151,7 @@ Each customer server SHALL keep the state of `@scope/auth-server` (offline signi
 - **THEN** customer A starts with no lease, a newly generated offline key and an empty credential store
 
 ### Requirement: Quick, clean restarts
-On a termination signal the customer server SHALL stop accepting connections, let `@scope/auth-server` close its WebSocket connections and flush its state, and exit within 3 seconds.
+On a termination signal the customer server SHALL stop accepting connections, let `@stvischer/auth-server` close its WebSocket connections and flush its state, and exit within 3 seconds.
 
 #### Scenario: Package edit while a client is connected
 - **WHEN** a developer edits `packages/server-integration/src` while a demo app tab has an open WebSocket

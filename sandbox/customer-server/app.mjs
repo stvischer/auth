@@ -1,5 +1,5 @@
 // Routing for the sandbox customer server (design C3). This file is also the reference for
-// using @scope/auth-server from plain Node `http`. It holds no auth logic: everything under
+// using @stvischer/auth-server from plain Node `http`. It holds no auth logic: everything under
 // /auth/ and every token check belongs to the package. The auth instance is passed in, so
 // tests can use a fake (design C1).
 import http from 'node:http';
@@ -17,7 +17,7 @@ const VENDOR_PREFIX = '/vendor/auth-client/';
  *   attach(server: http.Server, options: { path: string }): void,
  *   verifyRequest(req: http.IncomingMessage): Promise<VerifyResult>,
  *   close(): Promise<void>,
- * }} AuthServer  Assumed surface of @scope/auth-server (design C4).
+ * }} AuthServer  Assumed surface of @stvischer/auth-server (design C4).
  */
 
 function sendJson(res, status, body, headers = {}) {

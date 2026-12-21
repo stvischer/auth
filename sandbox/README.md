@@ -2,8 +2,8 @@
 
 A local stack for the central auth system, started with one command. It runs:
 
-- the license server (`@scope/license-server`) with MariaDB and Redis;
-- two customer servers on `@scope/auth-server` (`sandbox/customer-server`), each serving the demo app;
+- the license server (`@stvischer/license-server`) with MariaDB and Redis;
+- two customer servers on `@stvischer/auth-server` (`sandbox/customer-server`), each serving the demo app;
 - a reverse proxy, one fault-injection "uplink" per customer, and a control service.
 
 The design is in `openspec/changes/test-environment` and `openspec/changes/archive/2026-12-21-customer-server`; the customer server's spec is `openspec/specs/sandbox-customer-server`.

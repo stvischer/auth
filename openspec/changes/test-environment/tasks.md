@@ -74,7 +74,7 @@ Moved to change `customer-server`; track them there. Leave unchecked here and dr
 
 - [ ] 9.1 Walk through every scenario in the three sandbox specs by hand on a clean checkout and fix what fails
 - [x] 9.2 Walk through the key auth scenarios in the sandbox: displacement across browsers, displacement with the WebSocket blocked, back-channel blocked, outage with offline continuation and offline login, recovery with re-auth, lease expiry, license suspension, multi-tab logout. Covered by `npm run sandbox:walkthrough` (lease expiry added 2026-12-21); all pass on ports 8080 and 8083
-- [x] 9.3 Repeat the outage and recovery walkthrough with the `real` profile. Walkthrough test 7.4 passes with `real` (2026-12-21, 11 min); it found and led to fixing the re-auth timer firing early after a restart during an outage (`@scope/auth-server`)
+- [x] 9.3 Repeat the outage and recovery walkthrough with the `real` profile. Walkthrough test 7.4 passes with `real` (2026-12-21, 11 min); it found and led to fixing the re-auth timer firing early after a restart during an outage (`@stvischer/auth-server`)
 - [ ] 9.4 Test the stack on Linux, macOS and Windows with WSL2, and with `SANDBOX_HTTP_PORT=8080`
 - [x] 9.5 Write `sandbox/README.md`: prerequisites, supported browsers, hosts-file fallback, commands, test accounts, timing profiles, fault reference, and step-by-step walkthroughs for the scenarios in 9.2, with the warning that all credentials are for sandbox use only
 - [x] 9.6 Link the sandbox README from the root README and the auth change's onboarding docs

@@ -1,5 +1,5 @@
 {
-  "name": "@scope/auth-server",
+  "name": "@stvischer/auth-server",
   "version": "0.1.0",
   "description": "Customer web server integration: OIDC relying party, JWT validation, session events WebSocket and offline fallback.",
   "type": "module",

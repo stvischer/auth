@@ -1,8 +1,8 @@
-# @scope/license-server
+# @stvischer/license-server
 
 The central license server is an OAuth 2.0 Authorization Server and OpenID Provider built on the certified [`oidc-provider`](https://github.com/panva/node-oidc-provider). It adds per-customer licenses, single-session enforcement and back-channel logout to customer servers, and gives them the lease and account sync they need for offline fallback.
 
-Customer servers (`@scope/auth-server`) are its only clients. End-user browsers never talk to it: logins arrive through the **password relay grant** from the customer server's login form. The full protocol is in [`docs/protocol.md`](../../docs/protocol.md).
+Customer servers (`@stvischer/auth-server`) are its only clients. End-user browsers never talk to it: logins arrive through the **password relay grant** from the customer server's login form. The full protocol is in [`docs/protocol.md`](../../docs/protocol.md).
 
 Requires Node.js 22.5 or later, MariaDB 11.4 or later (InnoDB), and optionally Redis.
 
@@ -29,7 +29,7 @@ Every call from a customer server must carry its client credentials (HTTP Basic)
 In code:
 
 ```js
-import { createLicenseServer } from '@scope/license-server';
+import { createLicenseServer } from '@stvischer/license-server';
 
 const server = await createLicenseServer({ issuer, databaseUrl, keysDir, onAlert: (a) => pager.send(a) });
 await server.listen(3000);

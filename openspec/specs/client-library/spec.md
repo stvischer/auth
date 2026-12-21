@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The `@scope/auth-client` library for browser SPAs and Node: PKCE login at the customer server, token refresh, offline continuation, forced-logout and mode events, and one shared session across the tabs of a browser.
+The `@stvischer/auth-client` library for browser SPAs and Node: PKCE login at the customer server, token refresh, offline continuation, forced-logout and mode events, and one shared session across the tabs of a browser.
 
 ## Requirements
 

@@ -3,7 +3,7 @@
 import js from '@eslint/js';
 import globals from 'globals';
 
-const PACKAGES = { 'license-server': '@scope/license-server', 'server-integration': '@scope/auth-server', client: '@scope/auth-client' };
+const PACKAGES = { 'license-server': '@stvischer/license-server', 'server-integration': '@stvischer/auth-server', client: '@stvischer/auth-client' };
 
 const siblingRules = Object.keys(PACKAGES).map((dir) => ({
   files: [`packages/${dir}/**/*.js`],
@@ -12,7 +12,7 @@ const siblingRules = Object.keys(PACKAGES).map((dir) => ({
       'error',
       {
         patterns: [
-          { group: ['@scope/*'], message: 'Packages must not import sibling packages (design D1).' },
+          { group: ['@stvischer/*'], message: 'Packages must not import sibling packages (design D1).' },
           {
             group: Object.keys(PACKAGES)
               .filter((other) => other !== dir)

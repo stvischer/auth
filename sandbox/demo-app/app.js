@@ -1,5 +1,5 @@
 // Sandbox demo app: one auth client per tab, its state, events, API calls and a fault panel.
-import { createAuthClient } from '@scope/auth-client';
+import { createAuthClient } from '@stvischer/auth-client';
 
 const $ = (id) => document.getElementById(id);
 const customer = /^customer-([a-z0-9]+)\./.exec(location.hostname)?.[1] ?? 'a';

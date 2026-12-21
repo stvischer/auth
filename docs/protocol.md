@@ -7,10 +7,10 @@ each other or with the tables here.
 
 Parties:
 
-- **License server** (`@scope/license-server`): OAuth 2.0 Authorization Server and OpenID Provider.
-- **Customer server** (`@scope/auth-server`, mounted in a customer's web server): confidential client of
+- **License server** (`@stvischer/license-server`): OAuth 2.0 Authorization Server and OpenID Provider.
+- **Customer server** (`@stvischer/auth-server`, mounted in a customer's web server): confidential client of
   the license server, login front and resource server for its users.
-- **Client** (`@scope/auth-client`): public client of its customer server. It never talks to the
+- **Client** (`@stvischer/auth-client`): public client of its customer server. It never talks to the
   license server.
 
 ## 1. Server identity: `X-Server-Id`

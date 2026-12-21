@@ -1,4 +1,4 @@
-// Entry point of the sandbox customer server: config → @scope/auth-server → HTTP server.
+// Entry point of the sandbox customer server: config → @stvischer/auth-server → HTTP server.
 // Runs as customer-a and customer-b (and customer-a-2 under the `multi` profile), configured
 // only through environment variables (design C2). Started by Compose with `node --watch`.
 import { checkStateDir, ConfigError, describeConfig, loadConfig } from './config.mjs';
@@ -26,8 +26,8 @@ try {
 log('configuration', JSON.stringify(describeConfig(config)));
 
 // app.mjs and the test fake rely only on handle, attach, verifyRequest and close (design C4).
-const authServerPackage = await import('@scope/auth-server');
-if (typeof authServerPackage.createAuthServer !== 'function') fail('@scope/auth-server does not export createAuthServer()');
+const authServerPackage = await import('@stvischer/auth-server');
+if (typeof authServerPackage.createAuthServer !== 'function') fail('@stvischer/auth-server does not export createAuthServer()');
 const auth = await authServerPackage.createAuthServer(config.auth);
 
 const server = createCustomerServer({ config, auth, log });

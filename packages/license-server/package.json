@@ -1,5 +1,5 @@
 {
-  "name": "@scope/license-server",
+  "name": "@stvischer/license-server",
   "version": "0.1.0",
   "description": "Central license server: OAuth 2.0 Authorization Server and OpenID Provider with license checks and single-session enforcement.",
   "type": "module",

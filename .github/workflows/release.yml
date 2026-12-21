@@ -1,7 +1,7 @@
 # Release (task 1.8): each package is released on its own tag:
-#   license-server@1.2.3  → @scope/license-server
-#   auth-server@1.2.3     → @scope/auth-server
-#   auth-client@1.2.3     → @scope/auth-client
+#   license-server@1.2.3  → @stvischer/license-server
+#   auth-server@1.2.3     → @stvischer/auth-server
+#   auth-client@1.2.3     → @stvischer/auth-client
 # The tag version must match the package.json version. The package is tested, packed, attached to
 # a GitHub release, and published when a registry is configured (repository variable NPM_REGISTRY,
 # secret NPM_TOKEN). The registry is chosen before the first publish (design: decisions, Q1).

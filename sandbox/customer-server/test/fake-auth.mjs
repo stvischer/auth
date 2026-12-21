@@ -1,4 +1,4 @@
-// Test fake for the assumed @scope/auth-server surface (customer-server design C4).
+// Test fake for the assumed @stvischer/auth-server surface (customer-server design C4).
 // Tokens are looked up by their literal value; no crypto. Keep it in step with app.mjs's typedef.
 
 export const CLAIMS = {

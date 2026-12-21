@@ -1,4 +1,4 @@
-// Typed errors of @scope/auth-client.
+// Typed errors of @stvischer/auth-client.
 
 export class AuthError extends Error {
   /**

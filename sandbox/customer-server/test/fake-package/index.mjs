@@ -1,4 +1,4 @@
-// Stand-in for @scope/auth-server in lifecycle tests. FAKE_CLOSE_HANG=1 makes close() never finish.
+// Stand-in for @stvischer/auth-server in lifecycle tests. FAKE_CLOSE_HANG=1 makes close() never finish.
 import { createFakeAuth } from '../fake-auth.mjs';
 
 export async function createAuthServer(options) {

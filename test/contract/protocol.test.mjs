@@ -5,15 +5,15 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import * as clientPkg from '@scope/auth-client';
-import * as serverPkg from '@scope/auth-server';
-import * as licensePkg from '@scope/license-server';
+import * as clientPkg from '@stvischer/auth-client';
+import * as serverPkg from '@stvischer/auth-server';
+import * as licensePkg from '@stvischer/license-server';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const copies = {
-  '@scope/license-server': licensePkg.protocol,
-  '@scope/auth-server': serverPkg.protocol,
-  '@scope/auth-client': clientPkg.protocol,
+  '@stvischer/license-server': licensePkg.protocol,
+  '@stvischer/auth-server': serverPkg.protocol,
+  '@stvischer/auth-client': clientPkg.protocol,
 };
 
 /** Plain-data view of a protocol module (functions are compared by their output). */
@@ -25,8 +25,8 @@ const snapshot = (mod) =>
   );
 
 test('every package exposes its protocol module and package name', () => {
-  assert.equal(clientPkg.packageName, '@scope/auth-client');
-  assert.equal(serverPkg.packageName, '@scope/auth-server');
+  assert.equal(clientPkg.packageName, '@stvischer/auth-client');
+  assert.equal(serverPkg.packageName, '@stvischer/auth-server');
   assert.equal(licensePkg.protocol && typeof licensePkg.protocol, 'object');
   for (const [name, mod] of Object.entries(copies)) assert.ok(mod?.PROTOCOL_VERSION, `${name} exports protocol`);
 });

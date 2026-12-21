@@ -4,8 +4,8 @@
 import { mkdtemp } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { createAuthClient } from '@scope/auth-client';
-import { createLicenseServer } from '@scope/license-server';
+import { createAuthClient } from '@stvischer/auth-client';
+import { createLicenseServer } from '@stvischer/license-server';
 import { seed } from '../../packages/license-server/src/admin.js';
 import { createTestDatabase, freePort, SEED } from '../../packages/license-server/test/helpers.js';
 import { startCustomerServer, waitFor } from '../browser/harness.mjs';

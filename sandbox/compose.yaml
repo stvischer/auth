@@ -119,7 +119,7 @@ services:
       retries: 30
       start_period: 10s
 
-  # Customer servers: sandbox/customer-server on @scope/auth-server (change customer-server).
+  # Customer servers: sandbox/customer-server on @stvischer/auth-server (change customer-server).
   # No depends_on the license server: a customer server must start while it is down (design C8).
   customer-a: &customer-a
     <<: *node

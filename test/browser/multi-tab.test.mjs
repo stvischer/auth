@@ -1,6 +1,6 @@
 // Spec client-library in a real browser (headless Chromium): shared session across tabs,
 // single refresher and single connection per browser, storage rules, single-tab fallback.
-// Runs against the real @scope/auth-server and the protocol fake of the license server.
+// Runs against the real @stvischer/auth-server and the protocol fake of the license server.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { startFakeLicenseServer } from '../../packages/server-integration/test/fake-license-server.js';

@@ -1,4 +1,4 @@
-# @scope/auth-server
+# @stvischer/auth-server
 
 Integration for a customer's web server. It does these jobs:
 
@@ -8,7 +8,7 @@ Integration for a customer's web server. It does these jobs:
 - receives back-channel logouts and pushes them to browsers over a session events WebSocket;
 - keeps users working while the license server is unreachable (offline fallback).
 
-Applications use `@scope/auth-client` against this server. The protocol is in [`docs/protocol.md`](../../docs/protocol.md).
+Applications use `@stvischer/auth-client` against this server. The protocol is in [`docs/protocol.md`](../../docs/protocol.md).
 
 Requires Node.js 22.5 or later. It uses the built-in `node:sqlite` for the offline credential store, and optionally Redis when several instances run behind a load balancer. The core works with plain Node `http` and has no framework dependency.
 
@@ -16,7 +16,7 @@ Requires Node.js 22.5 or later. It uses the built-in `node:sqlite` for the offli
 
 ```js
 import http from 'node:http';
-import { createAuthServer } from '@scope/auth-server';
+import { createAuthServer } from '@stvischer/auth-server';
 
 const auth = await createAuthServer({
   serverId: process.env.SERVER_ID, // UUID of this customer server, from its .env

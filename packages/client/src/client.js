@@ -1,4 +1,4 @@
-// @scope/auth-client: login (Authorization Code + PKCE at the customer server), in-memory access
+// @stvischer/auth-client: login (Authorization Code + PKCE at the customer server), in-memory access
 // tokens, refresh with offline continuation, session events WebSocket, forced logout, and
 // multi-tab coordination (design D10, D11, D12; docs/protocol.md section 8).
 import { createPkce, decodeJwt, generateOfflineKey, publicJwk, randomString, signProof, thumbprint } from './crypto.js';

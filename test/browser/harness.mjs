@@ -1,5 +1,5 @@
-// Browser test harness: a customer server (real @scope/auth-server on plain Node http) that also
-// serves @scope/auth-client's ES modules and a tiny app page, a license server (the fake from the
+// Browser test harness: a customer server (real @stvischer/auth-server on plain Node http) that also
+// serves @stvischer/auth-client's ES modules and a tiny app page, a license server (the fake from the
 // auth-server tests, or the real one for E2E), and headless Chromium through Playwright.
 import { readFile } from 'node:fs/promises';
 import { mkdtemp } from 'node:fs/promises';
@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
-import { createAuthServer } from '@scope/auth-server';
+import { createAuthServer } from '@stvischer/auth-server';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const CLIENT_SRC = path.join(ROOT, 'packages/client/src');

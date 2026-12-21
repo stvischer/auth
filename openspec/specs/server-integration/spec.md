@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The `@scope/auth-server` checks on each customer server: local JWT validation, the back-channel revocation endpoint and denylist, rejection of revoked sessions, and configuration-only onboarding with a framework-neutral core.
+The `@stvischer/auth-server` checks on each customer server: local JWT validation, the back-channel revocation endpoint and denylist, rejection of revoked sessions, and configuration-only onboarding with a framework-neutral core.
 
 ## Requirements
 

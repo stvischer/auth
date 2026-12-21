@@ -1,4 +1,4 @@
-// A small stand-in for @scope/license-server, speaking the protocol in docs/protocol.md.
+// A small stand-in for @stvischer/license-server, speaking the protocol in docs/protocol.md.
 // It keeps this package's tests independent of the sibling package (design D1); the
 // contract and E2E tests at the repo root run against the real license server.
 import { randomBytes, randomUUID } from 'node:crypto';

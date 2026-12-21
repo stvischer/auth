@@ -1,5 +1,5 @@
 // Environment → configuration for the sandbox customer server (design C2).
-// This file is the only place that knows the option names of @scope/auth-server:
+// This file is the only place that knows the option names of @stvischer/auth-server:
 // when the package renames an option, change the table below and nothing else.
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';

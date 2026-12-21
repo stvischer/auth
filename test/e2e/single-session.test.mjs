@@ -1,7 +1,7 @@
 // End-to-end (tasks 10.1–10.6): real license server + MariaDB, real auth server, auth clients in Node.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { SessionRevoked } from '@scope/auth-client';
+import { SessionRevoked } from '@stvischer/auth-client';
 import { skipWithoutDb, sleep, startE2E, waitFor } from './harness.mjs';
 
 const opts = { skip: skipWithoutDb, timeout: 60000 };

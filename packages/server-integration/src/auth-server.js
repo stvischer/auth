@@ -1,4 +1,4 @@
-// createAuthServer(): the framework-neutral core of @scope/auth-server (design D2, D6, D7, D11, D13).
+// createAuthServer(): the framework-neutral core of @stvischer/auth-server (design D2, D6, D7, D11, D13).
 // Endpoints are served by `handle(req, res)` (true when handled), the WebSocket by `attach()`,
 // and routes are protected with `verifyRequest(req)`.
 import { createHash, randomBytes } from 'node:crypto';
