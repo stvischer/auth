@@ -1,6 +1,6 @@
 {
   "name": "@stvischer/auth-server",
-  "version": "0.1.0",
+  "version": "0.1.0-alpha.1",
   "description": "Customer web server integration: OIDC relying party, JWT validation, session events WebSocket and offline fallback.",
   "type": "module",
   "exports": {
@@ -33,6 +33,12 @@
   },
   "types": "./types/index.d.ts",
   "publishConfig": {
+    "registry": "https://npm.pkg.github.com",
     "access": "restricted"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/stvischer/auth.git",
+    "directory": "packages/server-integration"
   }
 }

@@ -56,6 +56,25 @@ The trade-offs:
 - **Single session during an outage is local.** It holds per customer server, and the newest login wins once the journal is uploaded. A user could briefly hold one session per offline server.
 - **Revocations at the license server** (suspended license, disabled account, password change) reach an offline server only after recovery. The lease grace period, the session age limit and the offline token lifetime bound that window.
 
+## Installing the packages
+
+The packages are published to GitHub Packages under the `@stvischer` scope. Versions with a suffix such as `0.1.0-alpha.1` are pre-releases under the dist-tag `alpha`; they are never installed as `latest`.
+
+Point the scope at GitHub Packages in the project's `.npmrc`, with a GitHub token that can read packages (`read:packages`), supplied through the environment:
+
+```ini
+@stvischer:registry=https://npm.pkg.github.com
+//npm.pkg.github.com/:_authToken=${GITHUB_TOKEN}
+```
+
+Then install what each side needs:
+
+```sh
+npm install @stvischer/license-server@alpha   # the central server
+npm install @stvischer/auth-server@alpha      # each customer server
+npm install @stvischer/auth-client@alpha      # the customer's front end
+```
+
 ## Trying it out
 
 The [sandbox](sandbox/README.md) runs the whole system locally: the license server with MariaDB and Redis, two customer servers with a demo app, and fault injection (network cuts, license server down, clock skew, license suspension). Start it with `npm run sandbox -- up`, open <http://customer-a.localhost>, and follow the walkthroughs in its README. It is also the quickest way to see a customer server integration end to end before onboarding a real one.

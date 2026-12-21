@@ -3,8 +3,11 @@
 #   auth-server@1.2.3     → @stvischer/auth-server
 #   auth-client@1.2.3     → @stvischer/auth-client
 # The tag version must match the package.json version. The package is tested, packed, attached to
-# a GitHub release, and published when a registry is configured (repository variable NPM_REGISTRY,
-# secret NPM_TOKEN). The registry is chosen before the first publish (design: decisions, Q1).
+# a GitHub release, and published when the repository variable NPM_REGISTRY is set. The packages'
+# publishConfig points at GitHub Packages (https://npm.pkg.github.com), which accepts the built-in
+# GITHUB_TOKEN; set the secret NPM_TOKEN only for another registry.
+# A version with a pre-release suffix (0.1.0-alpha.1) is marked as a pre-release on GitHub and
+# published under the dist-tag named by the suffix (alpha), so it never becomes `latest`.
 name: Release
 
 on:
@@ -16,6 +19,7 @@ on:
 
 permissions:
   contents: write
+  packages: write
 
 jobs:
   release:
@@ -42,6 +46,8 @@ jobs:
           node-version: 22
           cache: npm
           registry-url: ${{ vars.NPM_REGISTRY }}
+          # Only @stvischer packages go to that registry; dependencies still come from npmjs.
+          scope: '@stvischer'
 
       - name: Resolve package from tag
         id: pkg
@@ -59,6 +65,10 @@ jobs:
           fi
           echo "dir=$dir" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
+          case "$version" in
+            *-*) pre="${version#*-}"; echo "prerelease=--prerelease" >> "$GITHUB_OUTPUT"; echo "disttag=${pre%%.*}" >> "$GITHUB_OUTPUT" ;;
+            *)   echo "prerelease=" >> "$GITHUB_OUTPUT"; echo "disttag=latest" >> "$GITHUB_OUTPUT" ;;
+          esac
 
       - run: npm ci
       - run: npm run lint
@@ -71,10 +81,10 @@ jobs:
       - name: GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/*.tgz --title "$GITHUB_REF_NAME" --notes-file packages/${{ steps.pkg.outputs.dir }}/CHANGELOG.md
+        run: gh release create "$GITHUB_REF_NAME" dist/*.tgz --title "$GITHUB_REF_NAME" ${{ steps.pkg.outputs.prerelease }} --notes-file packages/${{ steps.pkg.outputs.dir }}/CHANGELOG.md
 
       - name: Publish
         if: ${{ vars.NPM_REGISTRY != '' }}
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: npm publish -w packages/${{ steps.pkg.outputs.dir }}
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN || github.token }}
+        run: npm publish -w packages/${{ steps.pkg.outputs.dir }} --tag ${{ steps.pkg.outputs.disttag }}
