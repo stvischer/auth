@@ -48,6 +48,7 @@ export function createSyncHandlers({ pool, provider, signer, sessions, options, 
         status,
         maxSessions: license.maxSessions,
         accountsVersion: await repo.currentSyncVersion(pool),
+        offlineLogin: client.offlineLogin,
         graceSeconds,
       });
       metrics.inc('leases_issued_total', { customer: client.customerId, status });

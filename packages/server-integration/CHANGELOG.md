@@ -14,6 +14,9 @@
 
 ### Changes
 
+- **Offline login honours the central switch.** Offline login and storing password hashes now need both the server's `offlineLogin` option and the customer's `client.offlineLogin` at the license server. The server learns the central switch from the lease claim `offline_login`, from the `offline_login` field of each relayed login and from a `403 offline_login_disabled` on the account sync. The last known value survives a restart. When no signal has arrived, for example with an older license server, only the local option counts.
+  - **Behaviour change:** a server running with `offlineLogin: true` for a customer whose central switch is off deletes all stored password hashes and refuses offline logins with `central_login_unavailable`. Before, it stored hashes and allowed offline logins, while the account sync failed with `403`. Check affected customers before updating: their log shows `account sync failed` with `403`.
+  - `/auth/status` now reports `offlineLogin` as the effective state and adds `centralOfflineLogin` (`value`, `source`, `at`).
 - `handle(req, res)` now runs on an internal, framework-neutral request/response layer. Its behaviour is unchanged.
 
 ## 0.1.0-alpha.1 (2026-12-21)

@@ -44,6 +44,21 @@ describe('license lease', { skip: skipWithoutDb }, () => {
     }
   });
 
+  test('lease carries the offline login switch of the customer', async () => {
+    const a = await syncRequest(t.base, 'GET', '/sync/lease');
+    assert.equal(decodeJwt(a.body.lease).offline_login, true);
+    const b = await syncRequest(t.base, 'GET', '/sync/lease', { clientId: 'customer-b', secret: 'secret-b', serverId: SERVER_B1 });
+    assert.equal(b.status, 200);
+    assert.equal(decodeJwt(b.body.lease).offline_login, false);
+    await repo.setCustomerOfflineLogin(t.server.pool, 'customer-b', true);
+    try {
+      const next = await syncRequest(t.base, 'GET', '/sync/lease', { clientId: 'customer-b', secret: 'secret-b', serverId: SERVER_B1 });
+      assert.equal(decodeJwt(next.body.lease).offline_login, true);
+    } finally {
+      await repo.setCustomerOfflineLogin(t.server.pool, 'customer-b', false);
+    }
+  });
+
   test('lease without client credentials: 401', async () => {
     const res = await fetch(`${t.base}/sync/lease`, { headers: { 'x-server-id': SERVER_A1 } });
     assert.equal(res.status, 401);

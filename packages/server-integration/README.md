@@ -71,9 +71,9 @@ Mehrere Optionen müssen zu dem passen, was für diesen Kunden beim Lizenzserver
 | `audience` | `client.audience` des Kunden |
 | `publicUrl` (Standard: `audience`) | `client.backchannelLogoutUri` muss `<publicUrl>/auth/backchannel-logout` lauten |
 | `serverId` | Muss nicht eingetragen werden. Der Lizenzserver registriert die UUID beim ersten Aufruf und meldet dabei den erwarteten Alarm `new_server_uuid` |
-| `offlineLogin` | `client.offlineLogin` muss dort ebenfalls eingeschaltet sein. Sonst lehnt der Lizenzserver den Account-Sync mit `403 offline_login_disabled` ab. Gesperrte Accounts und geänderte Passwörter erreichen den lokalen Passwortspeicher dann nicht, Offline-Anmeldungen gehen aber trotzdem |
+| `offlineLogin` | `client.offlineLogin` muss dort ebenfalls eingeschaltet sein. Offline-Anmeldungen gelten nur, wenn beide Schalter an sind. Ist der zentrale Schalter aus, speichert der Kunden-Server keine Prüfwerte, löscht die vorhandenen und lehnt Offline-Anmeldungen mit `central_login_unavailable` ab. Den zentralen Schalter erfährt er aus der Lease, aus jeder Online-Anmeldung und aus dem Account-Sync (siehe [Offline-Betrieb](#offline-betrieb)) |
 
-Ob alles passt, zeigt nach dem ersten Start `GET /auth/status`. `issuer` muss dort gesetzt sein, und `lease.valid` muss `true` sein, bevor man sich auf den Offline-Betrieb verlässt.
+Ob alles passt, zeigt nach dem ersten Start `GET /auth/status`. `issuer` muss dort gesetzt sein, und `lease.valid` muss `true` sein, bevor man sich auf den Offline-Betrieb verlässt. Mit `offlineLogin: true` muss außerdem `offlineLogin` in der Antwort `true` sein. Steht es auf `false`, zeigt `centralOfflineLogin`, dass der zentrale Schalter aus ist.
 
 ### API
 
@@ -107,7 +107,7 @@ Das Paket exportiert außerdem:
 | `POST /auth/token` | Code-Austausch, und Refresh mit Weiterleitung an den Lizenzserver. Offline lautet die Antwort `503 central_unavailable` |
 | `POST /auth/offline/token` | Offline-Fortsetzung mit einem Nachweis über den Offline-Schlüssel des Clients |
 | `POST /auth/logout` | Abmeldung. Online wird sie an den Lizenzserver weitergeleitet, offline ins Journal geschrieben |
-| `GET /auth/status` | Modus, Lease, letzte Synchronisation und Zustand |
+| `GET /auth/status` | Modus, Lease, letzte Synchronisation und Zustand. `offlineLogin` ist der wirksame Zustand, `centralOfflineLogin` (`value`, `source`, `at`) der zentrale Schalter |
 | `POST /auth/backchannel-logout` | Logout-Tokens vom Lizenzserver |
 | `GET /auth/events` | WebSocket für Sitzungsereignisse: `auth`, `subscribed`, `session.revoked` (Close-Code 4001), `mode`, `reauth_required` |
 
@@ -294,11 +294,13 @@ Im Offline-Modus gilt:
   - Bestehende Sitzungen laufen weiter. `/auth/offline/token` stellt kurzlebige Tokens aus, die dieser Server signiert, auf Grundlage des letzten zentralen Access-Tokens.
   - Der Client muss dafür einen Nachweis mit dem nicht exportierbaren Schlüssel unterschreiben, der an die Sitzung gebunden ist (`ofk`). Ein gestohlenes Token allein nützt deshalb nichts.
   - Eine Sitzung darf höchstens `offlineSessionMaxAgeSeconds` nach ihrer Anmeldung weiterlaufen.
-- **Offline-Anmeldung** (`offlineLogin: true`):
+- **Offline-Anmeldung** (`offlineLogin: true` und für den Kunden beim Lizenzserver eingeschaltet):
   - Benutzer, die sich **schon einmal online an diesem Server angemeldet haben**, können sich mit ihrem Passwort anmelden.
   - Das Passwort wird gegen den lokalen Passwortspeicher geprüft: argon2id mit eigenem Salt pro Eintrag, verschlüsselt mit AES-256-GCM unter einem Schlüssel, der aus `offlineStoreKey` abgeleitet ist, und gebunden an die UUID dieses Servers und das `sub` des Benutzers.
   - Der Speicher enthält nur Benutzer, die mit diesem Server verknüpft sind. Deaktivierte Accounts und geänderte Passwörter kommen über den Account-Sync an.
   - Eine Offline-Anmeldung verdrängt die anderen bekannten Sitzungen des Benutzers auf diesem Server.
+  - **Zentraler Schalter:** Wirksam ist die Offline-Anmeldung nur, wenn auch `client.offlineLogin` beim Lizenzserver an ist. Der Kunden-Server übernimmt den Schalter aus dem jeweils neuesten Signal: dem Claim `offline_login` der Lease (signiert, auch offline verfügbar), dem Feld `offline_login` in der Antwort einer Online-Anmeldung, und einem `403 offline_login_disabled` beim Account-Sync. Der zuletzt bekannte Wert gilt auch nach einem Neustart. Ohne jedes Signal, etwa bei einem älteren Lizenzserver ohne den Claim, folgt der Server nur seiner Option.
+  - **Zentral ausgeschaltet:** Der Server löscht alle gespeicherten Prüfwerte und meldet den Widerspruch einmal im Log, spätestens nach dem nächsten Lease-Abruf (`leaseFetchIntervalSeconds`) oder Account-Sync. Offline-Anmeldungen scheitern dann mit `central_login_unavailable`, bestehende Sitzungen laufen über die Fortsetzung weiter. Wird der Schalter wieder eingeschaltet, speichert die nächste Online-Anmeldung eines Benutzers ihn wieder, ein Neustart ist nicht nötig.
 - **Lizenz-Lease:** Ohne gültige, signierte Lease geht offline nichts. Läuft die Lease ab, schlagen Offline-Tokens und Offline-Anmeldungen mit `503 license_unavailable` fehl. Die Kulanzzeit wird pro Lizenz festgelegt.
 - **Journal:**
   - Offline-Anmeldungen, Verdrängungen und Abmeldungen werden mitgeschrieben.

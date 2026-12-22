@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changes
+
+- **The license lease carries the offline login switch.** Every lease now has the boolean claim `offline_login`, `true` when offline login is enabled for the customer. Customer servers from the same release use it to stop offline logins and delete stored password hashes when the switch is off, also during an outage. Older customer servers ignore the claim.
+
 ## 0.1.0-alpha.1 (2026-12-21)
 
 First alpha of the central license and auth server. It is meant for a pilot with a small number of customers. Interfaces and the database schema may still change before 1.0.

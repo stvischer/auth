@@ -26,7 +26,7 @@ export async function createSigner({ issuer, signingJwk }) {
       return sign({ sub, sid, reason, events: { [BACKCHANNEL_LOGOUT_EVENT]: {} } }, TOKEN_TYPES.LOGOUT, 120, clientId);
     },
     /** License lease (design D11.1). */
-    lease({ clientId, customerId, licenseId, serverId, status, maxSessions, accountsVersion, graceSeconds }) {
+    lease({ clientId, customerId, licenseId, serverId, status, maxSessions, accountsVersion, offlineLogin, graceSeconds }) {
       return sign(
         {
           customer_id: customerId,
@@ -35,6 +35,7 @@ export async function createSigner({ issuer, signingJwk }) {
           status,
           max_sessions: maxSessions,
           accounts_version: accountsVersion,
+          offline_login: Boolean(offlineLogin),
         },
         TOKEN_TYPES.LEASE,
         graceSeconds,

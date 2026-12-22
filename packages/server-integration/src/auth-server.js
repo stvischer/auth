@@ -69,8 +69,18 @@ export async function createAuthServer(rawOptions) {
     lastSync: null,
     journal: [],
     offlineLoginSessions: {},
+    /** The customer's central offline login switch (spec offline-fallback); value null = unknown. */
+    centralOfflineLogin: null,
     ...(await state.readJson(RUNTIME_FILE, {})),
   };
+  if (!runtime.centralOfflineLogin) {
+    // No stored state: fall back to the claim of the stored lease, if it has one.
+    const claims = lease.claims;
+    runtime.centralOfflineLogin =
+      typeof claims?.offline_login === 'boolean'
+        ? { value: claims.offline_login, source: 'lease', at: new Date(claims.iat * 1000).toISOString() }
+        : { value: null, source: null, at: null };
+  }
   let persistChain = Promise.resolve();
   const persist = () => {
     persistChain = persistChain.then(() => state.writeJson(RUNTIME_FILE, runtime)).catch((e) => log('saving state failed', e.message));
@@ -140,6 +150,46 @@ export async function createAuthServer(rawOptions) {
     }
   }
 
+  // ---------- central offline login switch ----------
+  // Offline login works only when the local option and the customer's central switch are on.
+  // An unknown central switch (older license server without the lease claim) counts as on.
+  const offlineLoginEffective = () => credentials !== null && runtime.centralOfflineLogin.value !== false;
+  let purgePending = false;
+
+  async function purgeCredentials() {
+    try {
+      await credentials.deleteAll();
+      purgePending = false;
+    } catch (error) {
+      // Offline login stays off regardless; the next signal tries again.
+      purgePending = true;
+      log('deleting stored credentials failed', error.message);
+    }
+  }
+
+  /** Takes a newer signal for the central switch: lease claim, relay answer or account sync. */
+  async function noteCentralOfflineLogin(value, source) {
+    if (typeof value !== 'boolean') return;
+    const previous = runtime.centralOfflineLogin.value;
+    runtime.centralOfflineLogin = { value, source, at: new Date().toISOString() };
+    if (value !== previous) await persist();
+    if (!credentials || value) return;
+    if (previous !== false) {
+      log(
+        'offline login is on here (offlineLogin: true) but switched off for this customer at the license server: offline sign-in is disabled, stored credentials are deleted',
+      );
+      purgePending = true;
+    }
+    if (purgePending) await purgeCredentials();
+  }
+
+  if (credentials && runtime.centralOfflineLogin.value === false) {
+    // Last known central state is off: nothing may stay stored, also after a restart.
+    const stored = await credentials.list().catch(() => []);
+    if (stored.length) log(`offline login is switched off for this customer at the license server: deleting ${stored.length} stored credential(s)`);
+    await purgeCredentials();
+  }
+
   // ---------- revocation and verification ----------
 
   async function revokeSession(sid, reason, sub) {
@@ -204,7 +254,19 @@ export async function createAuthServer(rawOptions) {
 
   async function syncAccounts() {
     if (!credentials) return;
-    const res = await central.accounts(runtime.syncVersion ?? 0);
+    // Tried while the central switch is off too: that is how switching it back on is noticed.
+    let res;
+    try {
+      res = await central.accounts(runtime.syncVersion ?? 0);
+    } catch (error) {
+      if (error instanceof CentralError && error.error === 'offline_login_disabled') {
+        lastAccountSync = Date.now();
+        await noteCentralOfflineLogin(false, 'sync');
+        return;
+      }
+      throw error;
+    }
+    await noteCentralOfflineLogin(true, 'sync');
     for (const account of res.accounts ?? []) {
       const record = await credentials.get(account.sub);
       if (!record) continue;
@@ -255,7 +317,10 @@ export async function createAuthServer(rawOptions) {
       if (runtime.journal.length || runtime.pendingPeriod) await uploadJournal().catch((e) => log('journal upload failed', e.message));
       if (force || Date.now() - lastLeaseFetch >= options.leaseFetchIntervalSeconds * 1000) {
         await lease.fetch().then(
-          () => (lastLeaseFetch = Date.now()),
+          (claims) => {
+            lastLeaseFetch = Date.now();
+            return noteCentralOfflineLogin(claims.offline_login, 'lease');
+          },
           (e) => log('lease fetch failed', e.message),
         );
       }
@@ -407,7 +472,9 @@ export async function createAuthServer(rawOptions) {
     const at = decodeJwt(response.access_token);
     const id = response.id_token ? decodeJwt(response.id_token) : {};
     await sessions.noteSession(at.sub, at.sid, (at[CLAIMS.AUTH_TIME] ?? at.iat) * 1000);
-    if (credentials) {
+    // The switch from this answer applies to this login already: nothing is stored when it is off.
+    await noteCentralOfflineLogin(response.offline_login, 'login');
+    if (offlineLoginEffective()) {
       try {
         await credentials.save({
           sub: at.sub,
@@ -425,7 +492,7 @@ export async function createAuthServer(rawOptions) {
   }
 
   async function offlineLoginFlow(req, request, username, password) {
-    if (!credentials) {
+    if (!offlineLoginEffective()) {
       return redirectTo(request.redirectUri, {
         error: ERRORS.CENTRAL_LOGIN_UNAVAILABLE,
         error_description: 'Sign-in is unavailable while the central login service is unreachable.',
@@ -653,7 +720,8 @@ export async function createAuthServer(rawOptions) {
       issuer: central.discovery?.issuer ?? null,
       configuredIssuer: options.issuer,
       serverId,
-      offlineLogin: Boolean(credentials),
+      offlineLogin: offlineLoginEffective(),
+      centralOfflineLogin: { ...runtime.centralOfflineLogin },
       offlineSince: runtime.offlineSince,
       recoveredAt: runtime.recoveredAt,
       lease: lease.status(),
