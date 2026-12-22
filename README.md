@@ -10,11 +10,12 @@ Dieses Monorepo enthält einen zentralen Lizenzserver und zwei Bibliotheken. Zus
 
 Weitere Unterlagen:
 
+- Jede Einstellung aller drei Pakete, die Werte, die zusammenpassen müssen, und Beispielkonfigurationen stehen im [Konfigurationshandbuch](docs/configuration.md).
 - Das Protokoll zwischen den Paketen (Header, Grants, Claims, Nachrichten, Fehlercodes) steht in [`docs/protocol.md`](docs/protocol.md).
 - Die fachlichen Anforderungen stehen in [`openspec/specs`](openspec/specs).
 - Das Design mit seinen Entscheidungen D1–D13 steht in [`design.md`](openspec/changes/archive/2026-12-21-add-central-auth-single-session/design.md).
 
-Die READMEs der Pakete beschreiben jede Option im Detail. Diese Datei erklärt das Zusammenspiel.
+Die READMEs der Pakete beschreiben ihre API und Optionen, das [Konfigurationshandbuch](docs/configuration.md) die gesamte Konfiguration. Diese Datei erklärt das Zusammenspiel.
 
 > **Status: Alpha (`0.1.0-alpha.1`).** Gedacht für einen Pilotbetrieb mit wenigen Kunden. Schnittstellen und Datenbankschema können sich bis 1.0 noch ändern. Die bekannten Einschränkungen stehen [am Ende](#bekannte-einschränkungen).
 
@@ -182,7 +183,7 @@ npm install @stvischer/auth-client@alpha      # Frontend des Kunden
    license-server start                            # wendet Migrationen selbst an
    ```
 
-   Alternativ startet `SEED_FILE=customers.json license-server start` und spielt die Datei ein, wenn die Datenbank leer ist. Accounts, die schon existieren, überspringt das Seeding.
+   Alternativ startet `SEED_FILE=customers.json license-server start` und spielt die Datei ein, wenn die Datenbank leer ist. Accounts, die schon existieren, überspringt das Seeding. Ohne `--if-empty` überschreibt es aber Lizenz und Client mit den Werten der Datei, auch einen gesperrten Status. Änderungen im laufenden Betrieb deshalb über die CLI machen.
 
    Im eigenen Code geht es auch ohne CLI:
 
@@ -195,6 +196,7 @@ npm install @stvischer/auth-client@alpha      # Frontend des Kunden
    ```
 
 5. **Reverse-Proxy.** Der Lizenzserver gehört hinter einen TLS-terminierenden Proxy. Nach außen erreichbar sein müssen nur die Endpunkte für die Kunden-Server: Discovery (`/.well-known/openid-configuration`), `/jwks`, `/token`, `/token/revocation`, `/sync/*` und `/session/logout`. `/healthz` und `/metrics` gehören ins interne Netz.
+6. **Mehrere Instanzen** des Lizenzservers teilen sich eine Datenbank (nicht SQLite) und ein `KEYS_DIR`, etwa auf einem gemeinsamen Volume. Redis ist dafür nicht nötig. Siehe [Mehrere Instanzen](packages/license-server/README.md#mehrere-instanzen) im README des Lizenzservers.
 
 ### Kunden-Server einbinden
 
@@ -360,6 +362,7 @@ Abwägungen:
 - **Alarme:** Der Lizenzserver meldet unter anderem neue Server-UUIDs, Uhrzeitabweichungen eines Kunden-Servers, wiederholt fehlgeschlagene Back-Channel-Logouts sowie lange oder häufige Offline-Phasen. Ohne `onAlert` landen sie als `ALERT {…}` im Log.
 - **Rate-Limits:** Anmeldungen sind pro Account (10/min), pro IP-Adresse des Benutzers (30/min) und pro Kunden-Server (600/min) begrenzt.
 - **Backups:** Datenbank (bzw. SQLite-Datei) und `KEYS_DIR` des Lizenzservers; `stateDir` jedes Kunden-Servers. Den `offlineStoreKey` getrennt davon aufbewahren.
+- **Vor der Inbetriebnahme:** die [Checkliste](docs/configuration.md#9-checkliste-vor-der-inbetriebnahme) im Konfigurationshandbuch durchgehen.
 
 ## Bekannte Einschränkungen
 
@@ -396,7 +399,7 @@ Danach <http://customer-a.localhost> im Browser öffnen und den Abläufen in der
 
 ```text
 packages/   die drei npm-Pakete (jedes steht für sich, keine Importe untereinander)
-docs/       protocol.md
+docs/       protocol.md (Protokoll), configuration.md (Konfigurationshandbuch)
 test/       paketübergreifende Tests: Contract, Browser (Playwright), E2E, Installation
 sandbox/    Docker-Umgebung für manuelle und automatische Tests, siehe sandbox/README.md
 openspec/   Design, Spezifikationen und Aufgabenlisten

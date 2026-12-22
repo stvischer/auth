@@ -335,6 +335,8 @@ Redis trägt die Sperrliste, die Sperrzeitpunkte der Offline-Anmeldungen, die Au
 
 ## Optionen
 
+Das [Konfigurationshandbuch](../../docs/configuration.md#4-kunden-server-stvischerauth-server) beschreibt die Optionen im Zusammenhang: welche Werte zum Lizenzserver passen müssen, wie die Timer zusammenspielen, wie man Umgebungsvariablen übersetzt, und Beispielkonfigurationen.
+
 | Option | Standard | Bedeutung |
 | --- | --- | --- |
 | `serverId` | Pflicht | UUID dieses Servers (`SERVER_ID`). Wird bei jedem Aufruf als `X-Server-Id` mitgeschickt |

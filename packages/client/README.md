@@ -159,6 +159,8 @@ Zwei Browser oder Browserprofile sind zwei Sitzungen: Die neuere Anmeldung verdr
 
 ## Optionen
 
+Wie diese Optionen zum Kunden-Server passen müssen, steht im [Konfigurationshandbuch](../../docs/configuration.md#5-client-stvischerauth-client).
+
 | Option | Standard | Bedeutung |
 | --- | --- | --- |
 | `serverUrl` | Pflicht | Der Kunden-Server |

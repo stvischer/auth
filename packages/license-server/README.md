@@ -72,6 +72,10 @@ await server.listen(3000);
   - Migration 2 hasht Secrets, die ältere Versionen im Klartext gespeichert haben.
   - Einen Hash von Hand berechnen: `SELECT CONCAT('sha256:', SHA2('<secret>', 256))`.
 - **Accounts:** Das Seeding überspringt Accounts, die schon existieren. Ein Account gehört zu genau einem Kunden.
+- **Erneutes Einspielen** überschreibt Kunde, Lizenz und Client mit den Werten der Datei, auch was inzwischen über die CLI geändert wurde (Status, Ablaufdatum, Kulanzzeit, `offlineLogin`). Im laufenden Betrieb nur mit `--if-empty` einspielen.
+- Schlüssel, die mit `$` beginnen (etwa `"$comment"`), werden ignoriert.
+
+Alle Felder mit ihren Standardwerten stehen im [Konfigurationshandbuch](../../docs/configuration.md#31-aufbau-der-seed-datei).
 
 ### Verwaltungs-CLI
 
@@ -127,15 +131,30 @@ Welche Datenbank der Lizenzserver verwendet, folgt allein aus dem Schema von `DA
 - Zeitstempel werden unabhängig von der Zeitzone des Hosts und der Datenbank in UTC gespeichert.
 - Ein Umzug bestehender Daten von einer Datenbank in eine andere ist nicht vorgesehen.
 
+## Mehrere Instanzen
+
+Mehrere Instanzen hinter einem Load-Balancer brauchen dieselbe Datenbank (MariaDB, MySQL oder PostgreSQL), dasselbe `KEYS_DIR` und dieselben Werte für `ISSUER` und die Timer. Redis ist dafür nicht nötig.
+
+- **`KEYS_DIR` teilen:** Jede Änderung an `keys.json` (erster Schlüssel, Aufräumen, `keys rotate`) läuft unter der Sperrdatei `keys.json.lock`. Instanzen, die gleichzeitig auf einem leeren Verzeichnis starten, bekommen so denselben Schlüssel. Eine Sperre eines abgestürzten Prozesses wird nach 30 Sekunden entfernt. Das Verzeichnis muss für alle Instanzen beschreibbar sein.
+- **Nach `keys rotate`** jede Instanz neu starten.
+- **Outbox:** Jede Instanz arbeitet sie ab. Die Zeilen werden dabei gesperrt (`FOR UPDATE SKIP LOCKED`), jeder Back-Channel-Logout geht also nur einmal hinaus.
+- **Rate-Limits** zählen im Arbeitsspeicher jeder Instanz. Das wirksame Limit liegt deshalb bis zum Faktor der Instanzanzahl höher.
+
+## Datenbank im eigenen Code
+
 Im eigenen Code liefert `createDatabase(url)` die Datenbankverbindung, die auch `migrate` und die Verwaltungsfunktionen in `admin` nehmen. `createPool` ist ein veralteter Alias dafür.
 
 ## Optionen
+
+Das [Konfigurationshandbuch](../../docs/configuration.md#2-lizenzserver) beschreibt jede Einstellung ausführlicher, mit den Werten, die zum Kunden-Server passen müssen, und Beispielkonfigurationen.
+
+`start` liest außerdem `PORT` (Standard 3000) und `SEED_FILE` (Seed-Datei, die beim Start in eine leere Datenbank eingespielt wird).
 
 | Option | Umgebung (`start`) | Standard | Bedeutung |
 | --- | --- | --- | --- |
 | `issuer` | `ISSUER` | Pflicht | Öffentliche Issuer-Adresse (https) |
 | `databaseUrl` | `DATABASE_URL` | Pflicht | `mariadb://…`, `mysql://…`, `postgres://…` oder `sqlite:…` (siehe [Datenbanken](#datenbanken)) |
-| `keysDir` | `KEYS_DIR` | Pflicht | Satz der Signaturschlüssel (`keys.json`), wird beim ersten Start angelegt |
+| `keysDir` | `KEYS_DIR` | Pflicht | Satz der Signaturschlüssel (`keys.json`), wird beim ersten Start angelegt. Mehrere Instanzen dürfen es teilen (siehe [Mehrere Instanzen](#mehrere-instanzen)) |
 | `redisUrl` | `REDIS_URL` | keiner | Sitzungsereignisse auf Redis veröffentlichen |
 | `metricsToken` | `METRICS_TOKEN` | keiner | Bearer-Token für `/metrics`, mindestens 32 Zeichen. Ohne Token ist `/metrics` aus |
 | `allowInsecureLocalhost` | `ALLOW_INSECURE_LOCALHOST` | `false` | Nur für die Entwicklung: `http://` auf `*.localhost` erlauben. Schreibt eine Warnung ins Log |
