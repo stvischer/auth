@@ -72,7 +72,7 @@ await server.listen(3000);
   - Migration 2 hasht Secrets, die ältere Versionen im Klartext gespeichert haben.
   - Einen Hash von Hand berechnen: `SELECT CONCAT('sha256:', SHA2('<secret>', 256))`.
 - **Accounts:** Das Seeding überspringt Accounts, die schon existieren. Ein Account gehört zu genau einem Kunden.
-- **Erneutes Einspielen** überschreibt Kunde, Lizenz und Client mit den Werten der Datei, auch was inzwischen über die CLI geändert wurde (Status, Ablaufdatum, Kulanzzeit, `offlineLogin`). Im laufenden Betrieb nur mit `--if-empty` einspielen.
+- **Erneutes Einspielen** lässt, was die CLI verwaltet, unverändert: Status, Ablaufdatum und Kulanzzeit der Lizenz sowie `offlineLogin` setzt die Datei nur beim Anlegen eines Kunden. Name, `maxSessions` und der Client (Secret, Audience, Back-Channel-Adresse) werden aus der Datei aktualisiert.
 - Schlüssel, die mit `$` beginnen (etwa `"$comment"`), werden ignoriert.
 
 Alle Felder mit ihren Standardwerten stehen im [Konfigurationshandbuch](../../docs/configuration.md#31-aufbau-der-seed-datei).

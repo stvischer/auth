@@ -206,4 +206,43 @@ describe('password relay grant', () => {
     assert.equal(r.status, 200, JSON.stringify(r.body));
     assert.equal(decodeJwt(r.body.access_token).aud, 'https://c.example');
   });
+
+  test('seeding again keeps what the CLI changed, and updates the rest from the file', async () => {
+    const customer = (over = {}) => ({
+      id: 'customer-d',
+      name: 'Customer D',
+      license: { status: 'active', expiresAt: null, maxSessions: 1, leaseGracePeriodSeconds: 600 },
+      client: { clientId: 'customer-d', clientSecret: 'secret-d', audience: 'https://d.example', offlineLogin: true },
+      accounts: [{ email: 'dave@d.test', password: 'pw' }],
+      ...over,
+    });
+    await admin.seed(t.server.pool, { customers: [customer()] });
+
+    const expiry = new Date('2030-01-01T00:00:00.000Z');
+    await admin.suspendLicense(t.server.pool, 'customer-d');
+    await admin.setLicenseExpiry(t.server.pool, 'customer-d', expiry);
+    await admin.setLeaseGrace(t.server.pool, 'customer-d', 60);
+    await admin.setOfflineLogin(t.server.pool, 'customer-d', false);
+
+    await admin.seed(t.server.pool, {
+      customers: [
+        customer({
+          name: 'Customer D renamed',
+          license: { status: 'active', expiresAt: null, maxSessions: 3, leaseGracePeriodSeconds: 600 },
+          client: { clientId: 'customer-d', clientSecret: 'secret-d2', audience: 'https://d2.example', offlineLogin: true },
+        }),
+      ],
+    });
+
+    const license = await repo.findLicenseByCustomer(t.server.pool, 'customer-d');
+    assert.equal(license.status, 'suspended');
+    assert.equal(license.expiresAt.toISOString(), expiry.toISOString());
+    assert.equal(license.leaseGraceSeconds, 60);
+    assert.equal(license.maxSessions, 3);
+    const client = await repo.findClientByCustomer(t.server.pool, 'customer-d');
+    assert.equal(client.offlineLogin, false);
+    assert.equal(client.audience, 'https://d2.example');
+    const [row] = await t.server.pool.query('SELECT name FROM customers WHERE id = ?', ['customer-d']);
+    assert.equal(row.name, 'Customer D renamed');
+  });
 });

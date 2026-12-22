@@ -217,7 +217,9 @@ Browser von Endbenutzern sprechen nie direkt mit dem Lizenzserver. Er muss auße
 Verhalten beim Einspielen:
 
 - **Platzhalter:** `${VAR}` (Großbuchstaben, Ziffern, `_`) wird aus der Umgebung ersetzt. Fehlt eine Variable, bricht das Einspielen mit `seed data needs the environment variable VAR` ab.
-- **Wiederholtes Einspielen** überschreibt Kunde, Lizenz und Client mit den Werten der Datei. Das setzt auch zurück, was inzwischen über die CLI geändert wurde: Status, Ablaufdatum und Kulanzzeit der Lizenz sowie den Schalter `offlineLogin`. Existierende Accounts werden dagegen übersprungen, ihre Passwörter also nicht zurückgesetzt. Im laufenden Betrieb deshalb nur mit `--if-empty` einspielen und Änderungen über die CLI machen.
+- **Wiederholtes Einspielen** ändert nichts an dem, was die CLI verwaltet: `license.status`, `license.expiresAt`, `license.leaseGracePeriodSeconds` und `client.offlineLogin` gelten nur beim Anlegen eines Kunden. Danach werden sie mit `license suspend|resume`, `license expire`, `license grace` und `customer offline-login` geändert.
+- Aktualisiert werden dagegen `name`, `license.maxSessions` und alle übrigen Felder von `client` (Secret, Audience, Back-Channel-Adresse). So lässt sich etwa ein Client-Secret über die Seed-Datei austauschen.
+- Existierende Accounts werden übersprungen, ihre Passwörter also nicht zurückgesetzt.
 - **`--if-empty`** bzw. `SEED_FILE` beim Start spielen nur in eine leere Datenbank ein. So lässt sich dieselbe Datei bei jedem Deployment mitgeben.
 - Jeder Kunde wird in einer eigenen Transaktion angelegt.
 

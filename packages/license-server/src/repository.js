@@ -12,6 +12,26 @@ export async function upsertCustomer(db, { id, name, offlineLogin = false }) {
   await db.query(db.sql.upsert('customers', ['id', 'name', 'offline_login'], ['id']), [id, name, offlineLogin]);
 }
 
+// Seeding again must not undo the admin CLI: on an existing row it updates only the fields that no CLI
+// command manages (customer name, max_sessions). offline_login (`customer offline-login`), status
+// (`license suspend|resume`), expires_at (`license expire`) and lease_grace_seconds (`license grace`)
+// are set when the row is created and left alone afterwards.
+export async function seedCustomer(db, { id, name, offlineLogin = false }) {
+  await db.query(db.sql.upsert('customers', ['id', 'name', 'offline_login'], ['id'], ['name']), [id, name, offlineLogin]);
+}
+
+export async function seedLicense(db, { id, customerId, status = 'active', expiresAt = null, maxSessions = 1, leaseGraceSeconds }) {
+  await db.query(
+    db.sql.upsert(
+      'licenses',
+      ['id', 'customer_id', 'status', 'expires_at', 'max_sessions', 'lease_grace_seconds', 'updated_at'],
+      ['id'],
+      ['max_sessions', 'updated_at'],
+    ),
+    [id, customerId, status, expiresAt, maxSessions, leaseGraceSeconds, new Date()],
+  );
+}
+
 export async function upsertLicense(db, { id, customerId, status = 'active', expiresAt = null, maxSessions = 1, leaseGraceSeconds }) {
   await db.query(
     db.sql.upsert(

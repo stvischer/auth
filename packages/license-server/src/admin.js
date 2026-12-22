@@ -35,7 +35,9 @@ const toInt = (v, name) => {
 };
 
 /**
- * Seeds customers, licenses, clients and accounts. Existing accounts keep their password.
+ * Seeds customers, licenses, clients and accounts. Seeding again keeps existing accounts (and their
+ * password) and what the admin CLI manages: license status, expiry and lease grace period, and the
+ * customer's offline login switch. Customer name, maxSessions and the client are updated from the file.
  * @param {import('./db/index.js').Pool} pool
  * @param {{ customers: any[] }} data  already expanded with expandEnv
  * @param {{ defaultLeaseGraceSeconds?: number, log?: (msg: string) => void }} [options]
@@ -52,8 +54,8 @@ export async function seed(pool, data, { defaultLeaseGraceSeconds = 72 * 3600, l
       if (!(await repo.findAccountByEmail(pool, a.email))) hashes.push({ ...a, passwordHash: await hashPassword(a.password) });
     }
     await transaction(pool, async (conn) => {
-      await repo.upsertCustomer(conn, { id: c.id, name: c.name ?? c.id, offlineLogin: Boolean(c.client.offlineLogin) });
-      await repo.upsertLicense(conn, {
+      await repo.seedCustomer(conn, { id: c.id, name: c.name ?? c.id, offlineLogin: Boolean(c.client.offlineLogin) });
+      await repo.seedLicense(conn, {
         id: c.license?.id ?? `${c.id}-license`,
         customerId: c.id,
         status: c.license?.status ?? 'active',

@@ -18,6 +18,7 @@
 ### Fixes
 
 - **Several instances sharing one `KEYS_DIR` no longer race on `keys.json`.** Every change to the file (creating the first key, pruning retired keys, `keys rotate`) now runs under `keys.json.lock`. Instances that start together on an empty directory get the same key, instead of each signing with its own while only one ends up in the file. Pruning at startup can no longer undo a rotation, and two writes in one process no longer share a temporary file. A lock left by a crashed process is removed after 30 seconds.
+- **Seeding again no longer undoes changes made with the CLI.** For an existing customer, `seed` (without `--if-empty`) used to reset the license status, expiry date and lease grace period and the customer's offline login switch to the file's values, so a suspended license became active again. These are now set only when a customer is created. Customer name, `maxSessions` and the client (secret, audience, back-channel URI) are still updated from the file.
 
 ### Changes
 

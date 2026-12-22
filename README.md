@@ -183,7 +183,7 @@ npm install @stvischer/auth-client@alpha      # Frontend des Kunden
    license-server start                            # wendet Migrationen selbst an
    ```
 
-   Alternativ startet `SEED_FILE=customers.json license-server start` und spielt die Datei ein, wenn die Datenbank leer ist. Accounts, die schon existieren, überspringt das Seeding. Ohne `--if-empty` überschreibt es aber Lizenz und Client mit den Werten der Datei, auch einen gesperrten Status. Änderungen im laufenden Betrieb deshalb über die CLI machen.
+   Alternativ startet `SEED_FILE=customers.json license-server start` und spielt die Datei ein, wenn die Datenbank leer ist. Accounts, die schon existieren, überspringt das Seeding. Was die CLI verwaltet (Status, Ablaufdatum und Kulanzzeit der Lizenz, Offline-Login-Schalter), setzt die Seed-Datei nur beim Anlegen eines Kunden. Ein erneutes Einspielen ändert es nicht mehr.
 
    Im eigenen Code geht es auch ohne CLI:
 
