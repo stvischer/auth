@@ -15,6 +15,10 @@
 
 - **`createPool` is deprecated and now asynchronous.** It is an alias of `createDatabase` and returns a promise of the database object, not a `mariadb.Pool`. Code that called `createPool(url).query(…)` or used methods of the MariaDB pool (`getConnection`, `end` still exists) must switch to `await createDatabase(url)` with `query` and `transaction`. The exported types change accordingly.
 
+### Fixes
+
+- **Several instances sharing one `KEYS_DIR` no longer race on `keys.json`.** Every change to the file (creating the first key, pruning retired keys, `keys rotate`) now runs under `keys.json.lock`. Instances that start together on an empty directory get the same key, instead of each signing with its own while only one ends up in the file. Pruning at startup can no longer undo a rotation, and two writes in one process no longer share a temporary file. A lock left by a crashed process is removed after 30 seconds.
+
 ### Changes
 
 - **The license lease carries the offline login switch.** Every lease now has the boolean claim `offline_login`, `true` when offline login is enabled for the customer. Customer servers from the same release use it to stop offline logins and delete stored password hashes when the switch is off, also during an outage. Older customer servers ignore the claim.

@@ -1,9 +1,11 @@
 // Unit tests that need no database.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { mkdtemp, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { promisify } from 'node:util';
 import { expandEnv } from '../src/admin.js';
 import { optionsFromEnv, parseDuration } from '../src/cli.js';
 import { assertSecureUrl, ConfigurationError, resolveOptions, DEFAULTS } from '../src/config.js';
@@ -16,6 +18,8 @@ import { expandArrays, numberPlaceholders } from '../src/db/params.js';
 import { BOOLEAN_COLUMNS, JSON_COLUMNS, normalizeRow, TIMESTAMP_COLUMNS } from '../src/db/columns.js';
 import { MIGRATIONS } from '../src/db/migrations.js';
 import { retrying } from '../src/db/sql.js';
+
+const execFileAsync = promisify(execFile);
 
 test('argon2id hashes verify and differ per call', async () => {
   const a = await hashPassword('secret');
@@ -259,4 +263,66 @@ test('transactions: deadlocks are retried up to three times, other errors are no
     /other/,
   );
   assert.equal(calls, 1);
+});
+
+test('signing keys: simultaneous first loads in one process create one key, and leave no temporary files', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'keys-'));
+  const results = await Promise.all(Array.from({ length: 10 }, () => loadSigningKeys(dir, { overlapSeconds: 3600 })));
+  const kids = new Set(results.map((keys) => keys[0].kid));
+  assert.equal(kids.size, 1, 'every caller got the same signing key');
+  const file = JSON.parse(await readFile(path.join(dir, 'keys.json'), 'utf8'));
+  assert.equal(file.keys.length, 1);
+  assert.equal(file.keys[0].jwk.kid, [...kids][0], 'the key on disk is the one handed out');
+  assert.deepEqual(await readdir(dir), ['keys.json']);
+});
+
+test('signing keys: simultaneous first loads in several processes agree on one key', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'keys-'));
+  const keysModule = new URL('../src/keys.js', import.meta.url).href;
+  const script = `const { loadSigningKeys } = await import(${JSON.stringify(keysModule)});
+    console.log((await loadSigningKeys(${JSON.stringify(dir)}, { overlapSeconds: 3600 }))[0].kid);`;
+  const outputs = await Promise.all(
+    Array.from({ length: 4 }, () => execFileAsync(process.execPath, ['--input-type=module', '-e', script]).then((r) => r.stdout.trim())),
+  );
+  assert.equal(new Set(outputs).size, 1, outputs.join(', '));
+  const file = JSON.parse(await readFile(path.join(dir, 'keys.json'), 'utf8'));
+  assert.deepEqual(
+    file.keys.map((k) => k.jwk.kid),
+    [outputs[0]],
+  );
+});
+
+test('signing keys: pruning at startup does not undo a rotation running at the same time', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'keys-'));
+  await loadSigningKeys(dir, { overlapSeconds: 3600 });
+  await rotateSigningKey(dir, { overlapSeconds: 3600 }); // now one retired key, which overlap 0 prunes
+  const [kid] = await Promise.all([
+    rotateSigningKey(dir, { overlapSeconds: 3600 }),
+    ...Array.from({ length: 5 }, () => loadSigningKeys(dir, { overlapSeconds: 0 })),
+  ]);
+  const file = JSON.parse(await readFile(path.join(dir, 'keys.json'), 'utf8'));
+  assert.equal(file.keys[0].jwk.kid, kid, 'the rotated key is the signing key on disk');
+  assert.equal((await loadSigningKeys(dir, { overlapSeconds: 3600 }))[0].kid, kid);
+});
+
+test('signing keys: a lock from a crashed process is removed after a while, a live one is waited for', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'keys-'));
+  const lock = path.join(dir, 'keys.json.lock');
+  await writeFile(lock, '99999\n');
+  const old = new Date(Date.now() - 60_000);
+  await utimes(lock, old, old);
+  assert.equal((await loadSigningKeys(dir, { overlapSeconds: 3600 })).length, 1);
+  assert.deepEqual(await readdir(dir), ['keys.json']);
+
+  await rotateSigningKey(dir, { overlapSeconds: 3600 });
+  await writeFile(lock, '99999\n'); // fresh: held by someone else
+  let done = false;
+  const pending = loadSigningKeys(dir, { overlapSeconds: 0 }).then((keys) => {
+    done = true;
+    return keys;
+  });
+  await new Promise((r) => setTimeout(r, 150));
+  assert.equal(done, false, 'waits while the lock is held');
+  await rm(lock);
+  assert.equal((await pending).length, 1);
 });
