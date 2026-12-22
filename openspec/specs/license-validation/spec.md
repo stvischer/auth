@@ -36,15 +36,19 @@ When a license becomes invalid, the license server SHALL revoke all sessions bou
 - **THEN** every active session of customer A is revoked and each affected client receives a `session.revoked` event with reason `license_invalid`
 
 ### Requirement: License lease issuance
-The license server SHALL issue signed license leases to authenticated customer servers. A lease's expiry SHALL equal the license's configured offline grace period (default 72 hours). A lease SHALL carry the license's current `status` and `max_sessions`, and the UUID of the server it was issued to (`srv`).
+Der Lizenzserver MUSS (SHALL) authentifizierten Kunden-Servern signierte Lizenz-Leases ausstellen. Die Lease MUSS (SHALL) nach der für die Lizenz eingestellten Kulanzzeit ablaufen (Standard 72 Stunden). Eine Lease MUSS (SHALL) den aktuellen `status` und `max_sessions` der Lizenz tragen, die UUID des Servers, für den sie ausgestellt wurde (`srv`), und den Claim `offline_login`. Dieser Claim ist ein Boolean: `true` genau dann, wenn Offline-Anmeldungen für den Kunden eingeschaltet sind.
 
 #### Scenario: Lease for an active license
-- **WHEN** customer A's server requests a lease with valid client credentials while A's license is active
-- **THEN** the license server returns a signed lease with `status: active` that expires after the grace period
+- **WHEN** der Server von Kunde A mit gültigen Client-Zugangsdaten eine Lease anfordert, während die Lizenz von A aktiv ist
+- **THEN** gibt der Lizenzserver eine signierte Lease mit `status: active` zurück, die nach der Kulanzzeit abläuft
 
 #### Scenario: Lease for another customer
-- **WHEN** customer A's server requests a lease for customer B
-- **THEN** the request is rejected with `403`
+- **WHEN** der Server von Kunde A eine Lease für Kunde B anfordert
+- **THEN** wird die Anfrage mit `403` abgelehnt
+
+#### Scenario: Lease mit dem Schalter für Offline-Anmeldungen
+- **WHEN** der Server von Kunde A eine Lease anfordert und für A Offline-Anmeldungen ausgeschaltet sind
+- **THEN** enthält die signierte Lease `offline_login: false`, und nachdem sie für A eingeschaltet wurden, enthält die nächste Lease `offline_login: true`
 
 ### Requirement: Account sync for offline login
 For customers with `offlineLogin` enabled, the license server SHALL provide an incremental account sync endpoint that returns only the accounts linked to the calling server UUID (see `customer-server-login`), with identifier, disabled flag, claims and `credentials_version`, changed since a given version. It SHALL NOT return password hashes.
