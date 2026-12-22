@@ -1,18 +1,25 @@
-// Test harness: a fresh MariaDB database per test file and a license server on a free port.
-// Needs TEST_DATABASE_URL pointing at a MariaDB server with a user that may create databases,
-// e.g. mariadb://root:test@127.0.0.1:33306/license_test. Without it, the DB tests are skipped.
+// Test harness: a fresh database per test file and a license server on a free port.
+// TEST_DATABASE_URL picks the database: mariadb://, mysql://, postgres:// (a user that may create
+// databases), e.g. mariadb://root:test@127.0.0.1:33306/license_test. Without it, every test runs
+// on a SQLite file in the temp directory.
 import { randomBytes } from 'node:crypto';
-import { mkdtemp } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import * as mariadb from 'mariadb';
 import { createLicenseServer } from '../src/server.js';
 import { seed } from '../src/admin.js';
 import { PASSWORD_RELAY_GRANT, SERVER_ID_HEADER, SERVER_TIME_HEADER } from '../src/protocol.js';
 
-export const TEST_DATABASE_URL = process.env.TEST_DATABASE_URL;
-export const skipWithoutDb = TEST_DATABASE_URL ? false : 'TEST_DATABASE_URL not set (see packages/license-server/README.md)';
+export const TEST_DATABASE_URL = process.env.TEST_DATABASE_URL || 'sqlite:';
+
+/** 'mariadb' (also for mysql://, whichever server answers), 'postgres' or 'sqlite'. */
+export const TEST_DATABASE_KIND = { 'mariadb:': 'mariadb', 'mysql:': 'mariadb', 'postgres:': 'postgres', 'postgresql:': 'postgres', 'sqlite:': 'sqlite' }[
+  new URL(TEST_DATABASE_URL).protocol
+];
+
+/** Skip reason for tests that need several instances on one database (not SQLite). */
+export const skipOnSqlite = TEST_DATABASE_KIND === 'sqlite' ? 'needs a database server (TEST_DATABASE_URL), not SQLite' : false;
 
 export const SERVER_A1 = '17271819-9f5c-4afb-b703-44dfafd90631';
 export const SERVER_A2 = '2a0e5b1c-3d4f-4a6b-8c7d-9e0f1a2b3c4d';
@@ -31,31 +38,47 @@ export async function freePort() {
 
 /** Creates an empty database and returns its URL. */
 export async function createTestDatabase() {
-  const base = new URL(TEST_DATABASE_URL);
   const name = `lstest_${randomBytes(6).toString('hex')}`;
-  const conn = await mariadb.createConnection({
-    host: base.hostname,
-    port: Number(base.port || 3306),
-    user: decodeURIComponent(base.username),
-    password: decodeURIComponent(base.password),
-  });
-  await conn.query(`CREATE DATABASE ${name} CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`);
-  await conn.end();
+  const base = new URL(TEST_DATABASE_URL);
+  if (TEST_DATABASE_KIND === 'sqlite') {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'lstest-'));
+    return { url: `sqlite:${path.join(dir, `${name}.db`)}`, drop: () => rm(dir, { recursive: true, force: true }) };
+  }
   const url = new URL(base);
   url.pathname = `/${name}`;
-  return {
-    url: url.href,
-    async drop() {
-      const c = await mariadb.createConnection({
-        host: base.hostname,
-        port: Number(base.port || 3306),
-        user: decodeURIComponent(base.username),
-        password: decodeURIComponent(base.password),
-      });
-      await c.query(`DROP DATABASE IF EXISTS ${name}`);
+  if (TEST_DATABASE_KIND === 'postgres') {
+    const { default: pg } = await import('pg');
+    const admin = async (sql) => {
+      const maintenance = new URL(base);
+      maintenance.pathname = '/postgres';
+      const c = new pg.Client({ connectionString: maintenance.href });
+      await c.connect();
+      try {
+        await c.query(sql);
+      } finally {
+        await c.end();
+      }
+    };
+    await admin(`CREATE DATABASE ${name} ENCODING 'UTF8'`);
+    return { url: url.href, drop: () => admin(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`) };
+  }
+  const mariadb = await import('mariadb');
+  const admin = async (sql) => {
+    const c = await mariadb.createConnection({
+      host: base.hostname,
+      port: Number(base.port || 3306),
+      user: decodeURIComponent(base.username),
+      password: decodeURIComponent(base.password),
+      allowPublicKeyRetrieval: base.searchParams.get('allowPublicKeyRetrieval') === 'true',
+    });
+    try {
+      await c.query(sql);
+    } finally {
       await c.end();
-    },
+    }
   };
+  await admin(`CREATE DATABASE ${name} CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`);
+  return { url: url.href, drop: () => admin(`DROP DATABASE IF EXISTS ${name}`) };
 }
 
 export const SEED = {

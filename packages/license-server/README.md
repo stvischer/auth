@@ -9,7 +9,7 @@ Der zentrale Lizenzserver ist ein OAuth-2.0-Autorisierungsserver und OpenID-Prov
 
 Seine einzigen Clients sind Kunden-Server (`@stvischer/auth-server`). Browser von Endbenutzern sprechen nie direkt mit ihm: Anmeldungen kommen über den **Password-Relay-Grant** aus dem Anmeldeformular des Kunden-Servers. Das vollständige Protokoll steht in [`docs/protocol.md`](../../docs/protocol.md).
 
-Voraussetzungen: Node.js 22.5 oder neuer, MariaDB 11.4 oder neuer (InnoDB), optional Redis.
+Voraussetzungen: Node.js 22.5 oder neuer, eine Datenbank (MariaDB 11.4+, MySQL 8.4+, PostgreSQL 15+ oder SQLite, siehe [Datenbanken](#datenbanken)), optional Redis.
 
 ## Betrieb
 
@@ -109,12 +109,32 @@ license-server keys rotate                            # neuer Signaturschlüssel
   - die Accounts, die mit diesem Server verknüpft sind (`/sync/accounts`),
   - das Hochladen des Journals nach einem Ausfall (`/sync/offline-events`, die letzte Anmeldung gewinnt).
 
+## Datenbanken
+
+Welche Datenbank der Lizenzserver verwendet, folgt allein aus dem Schema von `DATABASE_URL`:
+
+| Datenbank | Mindestversion | `DATABASE_URL` | Mehrere Instanzen |
+| --- | --- | --- | --- |
+| MariaDB (InnoDB) | 11.4 | `mariadb://user:pass@host:3306/license` | ja |
+| MySQL (InnoDB) | 8.4 | `mysql://user:pass@host:3306/license` | ja |
+| PostgreSQL | 15 | `postgres://user:pass@host:5432/license` (auch `postgresql://`) | ja |
+| SQLite (`node:sqlite`) | 3.35 | `sqlite:/var/lib/license-server/license.db` | **nein** |
+
+- **MariaDB oder MySQL** erkennt der Lizenzserver an der Serverversion, nicht am Schema. Eine MariaDB hinter `mysql://` funktioniert also weiter. Gegen MySQL ohne TLS braucht der Connector den öffentlichen Schlüssel des Servers: `?allowPublicKeyRetrieval=true` an die URL hängen, oder TLS mit `?ssl=true`.
+- **PostgreSQL** braucht das Paket `pg`, das nicht mitinstalliert wird: `npm install pg`. Fehlt es, bricht der Start mit einem Hinweis darauf ab. Ein anderes Schema als `public` lässt sich über die URL setzen (`?options=-csearch_path%3Dlicense`).
+- **SQLite** ist für Entwicklung, Tests und kleine Installationen mit **genau einer** Instanz gedacht. Alle Zugriffe laufen nacheinander, mehrere Instanzen auf derselben Datei werden nicht unterstützt. Die Datei wird beim ersten Start angelegt. Relative Pfade (`sqlite:data/license.db`) gelten ab dem Arbeitsverzeichnis, `sqlite::memory:` hält alles im Speicher. `node:sqlite` ist ab Node.js 22.13 ohne Flag verfügbar (vorher mit `--experimental-sqlite`).
+- Ist der Datenbankserver älter als die Mindestversion, bricht der Start vor jeder Migration ab.
+- Zeitstempel werden unabhängig von der Zeitzone des Hosts und der Datenbank in UTC gespeichert.
+- Ein Umzug bestehender Daten von einer Datenbank in eine andere ist nicht vorgesehen.
+
+Im eigenen Code liefert `createDatabase(url)` die Datenbankverbindung, die auch `migrate` und die Verwaltungsfunktionen in `admin` nehmen. `createPool` ist ein veralteter Alias dafür.
+
 ## Optionen
 
 | Option | Umgebung (`start`) | Standard | Bedeutung |
 | --- | --- | --- | --- |
 | `issuer` | `ISSUER` | Pflicht | Öffentliche Issuer-Adresse (https) |
-| `databaseUrl` | `DATABASE_URL` | Pflicht | `mariadb://…` |
+| `databaseUrl` | `DATABASE_URL` | Pflicht | `mariadb://…`, `mysql://…`, `postgres://…` oder `sqlite:…` (siehe [Datenbanken](#datenbanken)) |
 | `keysDir` | `KEYS_DIR` | Pflicht | Satz der Signaturschlüssel (`keys.json`), wird beim ersten Start angelegt |
 | `redisUrl` | `REDIS_URL` | keiner | Sitzungsereignisse auf Redis veröffentlichen |
 | `metricsToken` | `METRICS_TOKEN` | keiner | Bearer-Token für `/metrics`, mindestens 32 Zeichen. Ohne Token ist `/metrics` aus |
@@ -144,15 +164,38 @@ Die Kulanzzeit der Lease lässt sich auch pro Kunde mit `license grace` setzen.
 ## Entwicklung
 
 ```sh
-npm test   # DB-Tests brauchen TEST_DATABASE_URL, Redis-Tests TEST_REDIS_URL; sonst werden sie übersprungen
+npm test   # ohne TEST_DATABASE_URL auf SQLite; Redis-Tests brauchen TEST_REDIS_URL, sonst werden sie übersprungen
 ```
 
-Der Datenbankbenutzer für die Tests muss Datenbanken anlegen dürfen, denn jede Testdatei verwendet ihre eigene. Zum Beispiel:
+Ohne `TEST_DATABASE_URL` läuft die ganze Testsuite auf einer SQLite-Datei im temporären Verzeichnis, ohne Docker. Gegen einen Datenbankserver muss der Benutzer Datenbanken anlegen dürfen, denn jede Testdatei verwendet ihre eigene. Die Tests mit zwei Instanzen auf einer Datenbank (`test/multi-instance.test.js`) laufen nur gegen einen Datenbankserver. Zum Beispiel:
 
 ```sh
 docker run -d --name auth-test-mariadb -e MARIADB_ROOT_PASSWORD=test -p 127.0.0.1:33306:3306 mariadb:11.4
-export TEST_DATABASE_URL=mariadb://root:test@127.0.0.1:33306/license_test
+TEST_DATABASE_URL=mariadb://root:test@127.0.0.1:33306/license_test npm test
+
+docker run -d --name auth-test-mysql -e MYSQL_ROOT_PASSWORD=test -p 127.0.0.1:33307:3306 mysql:8.4
+TEST_DATABASE_URL='mysql://root:test@127.0.0.1:33307/license_test?allowPublicKeyRetrieval=true' npm test
+
+docker run -d --name auth-test-postgres -e POSTGRES_PASSWORD=test -p 127.0.0.1:35432:5432 postgres:17
+TEST_DATABASE_URL=postgres://postgres:test@127.0.0.1:35432/postgres npm test
 ```
+
+Die Container brauchen nach dem Start einige Sekunden, bis sie Verbindungen annehmen.
+
+### Neue Migrationen
+
+Migrationen stehen in `src/db/migrations.js` und werden nie nachträglich geändert. Jede neue Migration bekommt Statements für `mariadb`, `postgres` und `sqlite` (`mysql` fällt auf `mariadb` zurück, wenn es nicht angegeben ist). Ein Unit-Test schlägt fehl, wenn ein Dialekt fehlt oder die Tabellen und Spalten der Dialekte voneinander abweichen. Konventionen:
+
+| MariaDB/MySQL | PostgreSQL | SQLite |
+| --- | --- | --- |
+| `DATETIME(3)`, Standard `CURRENT_TIMESTAMP(3)` | `TIMESTAMPTZ(3)`, Standard `now()` | `TEXT`, Standard `(strftime('%Y-%m-%d %H:%M:%f', 'now'))` |
+| `JSON` | `JSONB` | `TEXT` |
+| `BOOLEAN` | `BOOLEAN` | `INTEGER` |
+| `ENUM('a','b')` | `VARCHAR(n) CHECK (x IN ('a','b'))` | `TEXT CHECK (x IN ('a','b'))` |
+| `BIGINT AUTO_INCREMENT` | `BIGINT GENERATED BY DEFAULT AS IDENTITY` | `INTEGER PRIMARY KEY AUTOINCREMENT` |
+| `KEY name (…)` in `CREATE TABLE` | eigenes `CREATE INDEX name ON …` | eigenes `CREATE INDEX name ON …` |
+
+Eine neue Spalte mit Zeitstempel, JSON oder Boolean kommt außerdem in die passende Liste in `src/db/columns.js`. Ein Statement darf auch eine Funktion `(q) => Promise<void>` sein, wenn ein Dialekt etwas nicht in SQL kann. Ein Beispiel ist Migration 2, die Client-Secrets auf PostgreSQL und SQLite in JavaScript hasht. Datenbankspezifisches SQL außerhalb der Migrationen gehört in die Helfer von `src/db/sql.js` (`upsert`, `insertIgnore`, `forUpdate`, `deleteLimited`).
 
 `oidc-provider` ist auf eine exakte Version festgelegt. Der Wrapper für den Refresh-Grant verwendet zwei interne Module davon (`lib/helpers/grants.js` und `lib/actions/grants/refresh_token.js`). Vor einem Update müssen diese geprüft werden. Dasselbe gilt für das Überschreiben von `Client.prototype.compareClientSecret`, das die gehashten Client-Secrets prüft.
 

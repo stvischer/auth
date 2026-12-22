@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Features
+
+- **More databases.** Besides MariaDB 11.4+, the license server now runs on MySQL 8.4+, PostgreSQL 15+ and SQLite (built-in `node:sqlite`). The scheme of `DATABASE_URL` picks the database: `mariadb://`, `mysql://`, `postgres://`/`postgresql://` or `sqlite:/path/file.db`. For `mariadb://` and `mysql://` the server's version decides between MariaDB and MySQL, so a MariaDB behind `mysql://` keeps working.
+- **PostgreSQL needs `pg`.** It is an optional peer dependency and is loaded only for `postgres://` URLs: `npm install pg`.
+- **SQLite is for one instance only** (development, tests, small installations). Several license server instances need MariaDB, MySQL or PostgreSQL.
+- **Version check at startup.** A database server older than the minimum version stops the start before any migration runs.
+- **`createDatabase(url)`** connects to any of these databases and is what `migrate`, `transaction` and the `admin` functions take.
+- Existing MariaDB installations need no change and get no new migration.
+
+### Breaking changes
+
+- **`createPool` is deprecated and now asynchronous.** It is an alias of `createDatabase` and returns a promise of the database object, not a `mariadb.Pool`. Code that called `createPool(url).query(…)` or used methods of the MariaDB pool (`getConnection`, `end` still exists) must switch to `await createDatabase(url)` with `query` and `transaction`. The exported types change accordingly.
+
 ### Changes
 
 - **The license lease carries the offline login switch.** Every lease now has the boolean claim `offline_login`, `true` when offline login is enabled for the customer. Customer servers from the same release use it to stop offline logins and delete stored password hashes when the switch is off, also during an outage. Older customer servers ignore the claim.

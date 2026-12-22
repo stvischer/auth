@@ -1,0 +1,62 @@
+# The license server's test suite against every supported database (db-drivers change, task 8.1).
+# Called by ci.yml and release.yml. SQLite needs no service container: with TEST_DATABASE_URL
+# empty, the tests run on a SQLite file.
+name: License server databases
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: license-server on ${{ matrix.db }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - db: mariadb
+            image: mariadb:11.4
+            ports: '3306:3306'
+            health: healthcheck.sh --connect --innodb_initialized
+            url: mariadb://root:test@127.0.0.1:3306/license_test
+          - db: mysql
+            image: mysql:8.4
+            ports: '3306:3306'
+            health: mysqladmin ping -h 127.0.0.1 -uroot -ptest
+            # caching_sha2_password without TLS: the connector fetches the server's public key.
+            url: mysql://root:test@127.0.0.1:3306/license_test?allowPublicKeyRetrieval=true
+          - db: postgres
+            image: postgres:17
+            ports: '5432:5432'
+            health: pg_isready -U postgres
+            url: postgres://postgres:test@127.0.0.1:5432/postgres
+          - db: sqlite
+            image: '' # no service container
+            ports: ''
+            health: ''
+            url: ''
+    services:
+      db:
+        image: ${{ matrix.image }}
+        env:
+          MARIADB_ROOT_PASSWORD: test
+          MYSQL_ROOT_PASSWORD: test
+          POSTGRES_PASSWORD: test
+        ports:
+          - ${{ matrix.ports }}
+        options: >-
+          --health-cmd "${{ matrix.health }}"
+          --health-interval 5s --health-timeout 5s --health-retries 30
+    env:
+      TEST_DATABASE_URL: ${{ matrix.url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test -w packages/license-server

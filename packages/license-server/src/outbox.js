@@ -29,8 +29,9 @@ export function createOutboxWorker({ pool, signer, publish, options, onAlert, me
   async function claim() {
     return transaction(pool, async (conn) => {
       const rows = await conn.query(
-        `SELECT * FROM outbox WHERE delivered_at IS NULL AND failed_at IS NULL AND next_attempt_at <= CURRENT_TIMESTAMP(3)
-         ORDER BY id LIMIT 20 FOR UPDATE SKIP LOCKED`,
+        `SELECT * FROM outbox WHERE delivered_at IS NULL AND failed_at IS NULL AND next_attempt_at <= ?
+         ORDER BY id LIMIT 20${conn.sql.forUpdate({ skipLocked: true })}`,
+        [new Date()],
       );
       if (rows.length) {
         // Lease the rows so another instance doesn't pick them up while we deliver.
@@ -66,14 +67,14 @@ export function createOutboxWorker({ pool, signer, publish, options, onAlert, me
   async function processRow(row) {
     try {
       await deliver(row);
-      await pool.query('UPDATE outbox SET delivered_at = CURRENT_TIMESTAMP(3), attempts = attempts + 1, last_error = NULL WHERE id = ?', [row.id]);
+      await pool.query('UPDATE outbox SET delivered_at = ?, attempts = attempts + 1, last_error = NULL WHERE id = ?', [new Date(), row.id]);
       metrics.inc('backchannel_delivered_total');
     } catch (error) {
       const attempts = row.attempts + 1;
       const message = String(error.cause?.code ?? error.message).slice(0, 1000);
       metrics.inc('backchannel_failed_attempts_total');
       if (attempts >= maxAttempts) {
-        await pool.query('UPDATE outbox SET failed_at = CURRENT_TIMESTAMP(3), attempts = ?, last_error = ? WHERE id = ?', [attempts, message, row.id]);
+        await pool.query('UPDATE outbox SET failed_at = ?, attempts = ?, last_error = ? WHERE id = ?', [new Date(), attempts, message, row.id]);
         onAlert({ type: 'backchannel_gave_up', outboxId: row.id, attempts, error: message });
         return;
       }

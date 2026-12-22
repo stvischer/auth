@@ -13,7 +13,7 @@ import { promisify } from 'node:util';
 const run = promisify(execFile);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const PACKAGES = [
-  { dir: 'packages/license-server', name: '@stvischer/license-server', exports: ['createLicenseServer', 'runCli', 'protocol'] },
+  { dir: 'packages/license-server', name: '@stvischer/license-server', exports: ['createLicenseServer', 'createDatabase', 'migrate', 'runCli', 'protocol'] },
   { dir: 'packages/server-integration', name: '@stvischer/auth-server', exports: ['createAuthServer', 'resolveOptions', 'protocol', 'packageName'] },
   // The framework drivers (http-drivers change). No framework is installed here: the subpaths must import anyway.
   { name: '@stvischer/auth-server/express', exports: ['expressAuth'] },
@@ -70,6 +70,24 @@ test('packed tarballs install into an empty project and import', { timeout: 6000
   for (const pkg of PACKAGES) {
     for (const name of pkg.exports) assert.ok(exported[pkg.name].includes(name), `${pkg.name} exports ${name}`);
   }
+
+  // pg is an optional peer of the license server (db-drivers): not installed, and without it the
+  // package still runs on SQLite and names the package for postgres:// URLs.
+  const licenseServerPkg = JSON.parse(await readFile(path.join(project, 'node_modules/@stvischer/license-server/package.json'), 'utf8'));
+  assert.ok(!licenseServerPkg.dependencies?.pg, 'pg is not a dependency of @stvischer/license-server');
+  assert.equal(licenseServerPkg.peerDependenciesMeta?.pg?.optional, true, 'pg is an optional peer');
+  assert.ok(!installed.includes('pg'), 'pg is not installed');
+  const dbScript = `
+    const ls = await import('@stvischer/license-server');
+    const db = await ls.createDatabase('sqlite::memory:');
+    const migrated = await ls.migrate(db);
+    await db.close();
+    const postgres = await ls.createDatabase('postgres://x:y@127.0.0.1:1/z').then(() => 'connected?!', (e) => e.message);
+    console.log(JSON.stringify({ migrated, postgres }));
+  `;
+  const db = JSON.parse((await run(process.execPath, ['--no-warnings', '--input-type=module', '-e', dbScript], { cwd: project })).stdout);
+  assert.ok(db.migrated.length >= 2, 'migrations ran on SQLite');
+  assert.match(db.postgres, /npm install pg/);
 
   // The license server's CLI is installed as a bin and runs.
   const bins = await readdir(path.join(project, 'node_modules/.bin'));

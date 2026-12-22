@@ -7,9 +7,9 @@ import { createLicenseServer } from '../src/server.js';
 import * as repo from '../src/repository.js';
 import { migrate } from '../src/db/index.js';
 import { hashClientSecret } from '../src/passwords.js';
-import { decodeJwt, refresh, relayLogin, SERVER_A1, skipWithoutDb, startLicenseServer, syncRequest, tokenRequest } from './helpers.js';
+import { decodeJwt, refresh, relayLogin, SERVER_A1, startLicenseServer, syncRequest, tokenRequest } from './helpers.js';
 
-describe('oidc-provider', { skip: skipWithoutDb }, () => {
+describe('oidc-provider', () => {
   let t;
   before(async () => {
     t = await startLicenseServer();
@@ -186,7 +186,7 @@ describe('oidc-provider', { skip: skipWithoutDb }, () => {
   });
 });
 
-describe('key rotation', { skip: skipWithoutDb }, () => {
+describe('key rotation', () => {
   test('JWKS contains the new and the previous key, and old tokens stay valid', async () => {
     const t = await startLicenseServer();
     try {

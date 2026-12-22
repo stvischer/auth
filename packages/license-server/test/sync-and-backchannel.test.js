@@ -6,9 +6,9 @@ import http from 'node:http';
 import { createLocalJWKSet, decodeProtectedHeader, jwtVerify } from 'jose';
 import * as admin from '../src/admin.js';
 import * as repo from '../src/repository.js';
-import { decodeJwt, freePort, relayLogin, SERVER_A1, SERVER_A2, SERVER_B1, skipWithoutDb, startLicenseServer, syncRequest, waitFor } from './helpers.js';
+import { decodeJwt, freePort, relayLogin, SERVER_A1, SERVER_A2, SERVER_B1, startLicenseServer, syncRequest, waitFor } from './helpers.js';
 
-describe('license lease', { skip: skipWithoutDb }, () => {
+describe('license lease', () => {
   let t;
   before(async () => {
     t = await startLicenseServer();
@@ -65,7 +65,7 @@ describe('license lease', { skip: skipWithoutDb }, () => {
   });
 });
 
-describe('account sync', { skip: skipWithoutDb }, () => {
+describe('account sync', () => {
   let t;
   before(async () => {
     t = await startLicenseServer();
@@ -108,7 +108,7 @@ describe('account sync', { skip: skipWithoutDb }, () => {
   });
 });
 
-describe('offline journal', { skip: skipWithoutDb }, () => {
+describe('offline journal', () => {
   let t;
   before(async () => {
     t = await startLicenseServer({ options: { offlineAlerts: { longSeconds: 60, repeatedCount: 2, repeatedWindowSeconds: 3600 } } });
@@ -189,7 +189,7 @@ describe('offline journal', { skip: skipWithoutDb }, () => {
   });
 });
 
-describe('back-channel delivery', { skip: skipWithoutDb }, () => {
+describe('back-channel delivery', () => {
   test('signed logout token reaches the customer back-channel; failures retry with backoff and alert', async () => {
     const received = [];
     let failuresLeft = 2;

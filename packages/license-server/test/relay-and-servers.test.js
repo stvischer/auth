@@ -3,9 +3,9 @@ import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as admin from '../src/admin.js';
 import * as repo from '../src/repository.js';
-import { decodeJwt, relayLogin, SERVER_A1, SERVER_A2, SERVER_B1, skipWithoutDb, startLicenseServer, syncRequest } from './helpers.js';
+import { decodeJwt, relayLogin, SERVER_A1, SERVER_A2, SERVER_B1, startLicenseServer, syncRequest } from './helpers.js';
 
-describe('server UUID on every call', { skip: skipWithoutDb }, () => {
+describe('server UUID on every call', () => {
   let t;
   before(async () => {
     t = await startLicenseServer();
@@ -21,6 +21,32 @@ describe('server UUID on every call', { skip: skipWithoutDb }, () => {
     assert.equal(s.customerId, 'customer-a');
     assert.ok(s.firstContactAt instanceof Date);
     assert.ok(t.alerts.some((a) => a.type === 'new_server_uuid' && a.serverId === fresh));
+  });
+
+  test('touchServer: simultaneous first contacts create the server once; blocked and foreign servers keep their contact time', async () => {
+    const id = '6e3b2a4f-1c5d-4e7f-9a0b-2c3d4e5f6a71';
+    const results = await Promise.all(Array.from({ length: 8 }, () => repo.touchServer(t.server.pool, { id, customerId: 'customer-a', driftMs: 5 })));
+    assert.equal(results.filter((r) => r.created).length, 1);
+    assert.ok(results.every((r) => r.server.id === id && r.server.customerId === 'customer-a'));
+
+    const before = (await repo.findServer(t.server.pool, id)).lastContactAt;
+    await new Promise((r) => setTimeout(r, 15));
+    const foreign = await repo.touchServer(t.server.pool, { id, customerId: 'customer-b', driftMs: 99 });
+    assert.equal(foreign.created, false);
+    assert.equal(foreign.server.customerId, 'customer-a');
+    assert.equal(foreign.server.lastContactAt.getTime(), before.getTime());
+    assert.equal(foreign.server.lastDriftMs, 5);
+
+    await repo.setServerBlocked(t.server.pool, id, true);
+    const blocked = await repo.touchServer(t.server.pool, { id, customerId: 'customer-a', driftMs: 7 });
+    assert.equal(blocked.server.blocked, true);
+    assert.equal(blocked.server.lastContactAt.getTime(), before.getTime());
+
+    await repo.setServerBlocked(t.server.pool, id, false);
+    const again = await repo.touchServer(t.server.pool, { id, customerId: 'customer-a', driftMs: 7 });
+    assert.equal(again.created, false);
+    assert.ok(again.server.lastContactAt.getTime() > before.getTime());
+    assert.equal(again.server.lastDriftMs, 7);
   });
 
   test('missing header: 400 invalid_request at the token endpoint and the sync endpoints', async () => {
@@ -72,7 +98,7 @@ describe('server UUID on every call', { skip: skipWithoutDb }, () => {
   });
 });
 
-describe('password relay grant', { skip: skipWithoutDb }, () => {
+describe('password relay grant', () => {
   let t;
   before(async () => {
     t = await startLicenseServer();

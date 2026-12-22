@@ -1,5 +1,6 @@
 # CI (task 1.7): one job per package, plus a joint job for the contract, browser, E2E and
-# install tests. MariaDB and Redis run as service containers.
+# install tests. MariaDB and Redis run as service containers. The license server's suite also runs
+# against MySQL, PostgreSQL and SQLite (license-server-databases.yml); E2E stays on MariaDB.
 name: CI
 
 on:
@@ -67,6 +68,10 @@ jobs:
           cd "$RUNNER_TEMP/pkg"
           npm install --no-audit --no-fund
           npm test
+
+  databases:
+    needs: [lint]
+    uses: ./.github/workflows/license-server-databases.yml
 
   integration:
     name: contract, browser, E2E and install tests

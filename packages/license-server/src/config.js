@@ -3,7 +3,7 @@
 /**
  * @typedef {object} LicenseServerOptions
  * @property {string} issuer               Public issuer URL, e.g. https://license.example.com
- * @property {string} databaseUrl          mariadb://user:pass@host:3306/db
+ * @property {string} databaseUrl          mariadb://, mysql://, postgres://user:pass@host:port/db, or sqlite:/path/file.db
  * @property {string} keysDir              Directory for the signing key set (keys.json)
  * @property {string} [redisUrl]           Publishes session.revoked events on Redis when set
  * @property {number} [accessTokenTtlSeconds]       Default 300 (5 min)

@@ -1,136 +1,162 @@
-// MariaDB access: pool, migrations and a transaction helper.
-import * as mariadb from 'mariadb';
+// Database access (design D1, D7): picks a driver from the URL scheme, checks the server version,
+// applies migrations, and offers a transaction helper. Everything else talks to the driver only.
 import { MIGRATIONS } from './migrations.js';
+import { parseVersion } from './sql.js';
+
+export { toUtcDatetime } from './drivers/mariadb.js';
 
 /**
- * @typedef {import('mariadb').Pool} Pool
- * @typedef {import('mariadb').PoolConnection} Connection
- * @typedef {Pool | Connection} Queryable
+ * @typedef {import('./sql.js').Dialect} Dialect
+ * @typedef {import('./sql.js').Queryable} Queryable
+ * @typedef {Queryable & {
+ *   serverVersion: string,
+ *   transaction<T>(fn: (tx: Queryable) => Promise<T>): Promise<T>,
+ *   migrationLock<T>(fn: (conn: Queryable & { atomic<U>(f: (q: Queryable) => Promise<U>): Promise<U> }) => Promise<T>): Promise<T>,
+ *   ping(): Promise<void>,
+ *   close(): Promise<void>,
+ *   end(): Promise<void>,
+ * }} Database
+ * @typedef {Database} Pool  Former name, kept for existing type imports.
+ * @typedef {Queryable} Connection  Former name: what a transaction callback receives.
  */
 
+export const SUPPORTED_SCHEMES = ['mariadb:', 'mysql:', 'postgres:', 'postgresql:', 'sqlite:'];
+
+/** Oldest supported server per dialect. */
+export const MINIMUM_VERSIONS = { mariadb: [11, 4], mysql: [8, 4], postgres: [15, 0], sqlite: [3, 35] };
+
+const NAMES = { mariadb: 'MariaDB', mysql: 'MySQL', postgres: 'PostgreSQL', sqlite: 'SQLite' };
+
+/** Throws when the server is older than the dialect's minimum version. */
+export function checkServerVersion(dialect, versionText) {
+  const found = parseVersion(versionText);
+  const [major, minor] = MINIMUM_VERSIONS[dialect];
+  if (found[0] < major || (found[0] === major && found[1] < minor)) {
+    const shown = dialect === 'postgres' ? String(found[0]) : `${found[0]}.${found[1]}`;
+    const wanted = dialect === 'postgres' ? String(major) : `${major}.${minor}`;
+    throw new Error(`${NAMES[dialect]} ${shown} is too old: the license server needs ${NAMES[dialect]} ${wanted} or newer`);
+  }
+}
+
 /**
- * Creates a connection pool from a `mariadb://user:pass@host:port/db` URL.
+ * Connects to the database the URL names: mariadb://, mysql://, postgres://, postgresql:// or sqlite:.
  * @param {string} url
  * @param {{ connectionLimit?: number }} [options]
- * @returns {Pool}
+ * @returns {Promise<Database>}
  */
-export function createPool(url, { connectionLimit = 10 } = {}) {
-  const u = new URL(url);
-  if (u.protocol !== 'mariadb:' && u.protocol !== 'mysql:') {
-    throw new Error(`database URL must start with mariadb:// (got ${u.protocol})`);
+export async function createDatabase(url, options = {}) {
+  let u;
+  try {
+    u = new URL(url);
+  } catch {
+    throw new Error(`database URL is not a URL; it must start with one of ${SUPPORTED_SCHEMES.map((s) => `${s}//`).join(', ')}`);
   }
-  const pool = mariadb.createPool({
-    host: u.hostname,
-    port: Number(u.port || 3306),
-    user: decodeURIComponent(u.username),
-    password: decodeURIComponent(u.password),
-    database: u.pathname.replace(/^\//, ''),
-    connectionLimit,
-    // DATETIME columns hold UTC wall time. The session runs in UTC so CURRENT_TIMESTAMP agrees,
-    // and Dates are converted explicitly both ways (the driver itself uses the host's local zone).
-    timezone: '+00:00',
-    typeCast: readUtcDates,
-    bigIntAsNumber: true,
-    insertIdAsNumber: true,
-    decimalAsNumber: true,
-    // JSON columns come back as objects.
-    autoJsonMap: true,
-    jsonStrings: false,
-  });
-  return utcQueryable(pool, true);
-}
-
-/** typeCast: DATETIME/TIMESTAMP text → Date, read as UTC. */
-function readUtcDates(column, next) {
-  if (column.type === 'DATETIME' || column.type === 'TIMESTAMP') {
-    const text = column.string();
-    return text === null ? null : new Date(`${text.replace(' ', 'T')}Z`);
+  let driver;
+  switch (u.protocol) {
+    case 'mariadb:':
+    case 'mysql:': {
+      const { createMariaDbDriver } = await import('./drivers/mariadb.js');
+      driver = await createMariaDbDriver(u, options);
+      break;
+    }
+    case 'postgres:':
+    case 'postgresql:': {
+      const { createPostgresDriver } = await import('./drivers/postgres.js');
+      driver = await createPostgresDriver(u, options);
+      break;
+    }
+    case 'sqlite:': {
+      const { createSqliteDriver } = await import('./drivers/sqlite.js');
+      driver = await createSqliteDriver(u, options);
+      break;
+    }
+    default:
+      throw new Error(`unsupported database URL scheme ${u.protocol}//; use one of ${SUPPORTED_SCHEMES.map((s) => `${s}//`).join(', ')}`);
   }
-  return next();
-}
-
-const pad = (n, w = 2) => String(n).padStart(w, '0');
-
-/** Date → 'YYYY-MM-DD HH:MM:SS.mmm' in UTC. */
-export function toUtcDatetime(d) {
-  return (
-    `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ` +
-    `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}.${pad(d.getUTCMilliseconds(), 3)}`
-  );
-}
-
-const convertParams = (values) =>
-  Array.isArray(values) ? values.map((v) => (v instanceof Date ? toUtcDatetime(v) : Array.isArray(v) ? convertParams(v) : v)) : values;
-
-/** Wraps query() so Date parameters are sent as UTC; for pools, getConnection() is wrapped too. */
-function utcQueryable(target, isPool = false) {
-  const query = target.query.bind(target);
-  target.query = (sql, values) => query(sql, convertParams(values));
-  if (isPool) {
-    const getConnection = target.getConnection.bind(target);
-    target.getConnection = async () => utcQueryable(await getConnection());
+  try {
+    checkServerVersion(driver.dialect, driver.serverVersion);
+  } catch (error) {
+    await driver.close().catch(() => {});
+    throw error;
   }
-  return target;
+  return { ...driver, end: driver.close };
 }
+
+/**
+ * @deprecated Use createDatabase. Kept as an alias; it now resolves to the driver, not a mariadb Pool.
+ * @param {string} url
+ * @param {{ connectionLimit?: number }} [options]
+ */
+export const createPool = (url, options) => createDatabase(url, options);
 
 /**
  * Runs `fn` inside a transaction and commits, or rolls back on error.
  * @template T
- * @param {Pool} pool
- * @param {(conn: Connection) => Promise<T>} fn
+ * @param {Database} db
+ * @param {(tx: Queryable) => Promise<T>} fn
  * @returns {Promise<T>}
  */
-export async function transaction(pool, fn) {
-  const conn = await pool.getConnection();
-  try {
-    await conn.beginTransaction();
-    const result = await fn(conn);
-    await conn.commit();
-    return result;
-  } catch (error) {
-    await conn.rollback().catch(() => {});
-    throw error;
-  } finally {
-    conn.release();
-  }
+export function transaction(db, fn) {
+  return db.transaction(fn);
 }
 
-/**
- * Applies pending migrations. Safe to run concurrently: a named lock serializes runners.
- * @param {Pool} pool
- * @param {{ log?: (msg: string) => void }} [options]
- * @returns {Promise<number[]>} versions applied
- */
-export async function migrate(pool, { log = () => {} } = {}) {
-  const conn = await pool.getConnection();
-  try {
-    await conn.query("SELECT GET_LOCK('license_server_migrate', 60)");
-    await conn.query(`CREATE TABLE IF NOT EXISTS schema_migrations (
+const MIGRATIONS_TABLE = {
+  mariadb: `CREATE TABLE IF NOT EXISTS schema_migrations (
       version INT NOT NULL PRIMARY KEY,
       name VARCHAR(255) NOT NULL,
       applied_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3)
-    ) ENGINE=InnoDB`);
+    ) ENGINE=InnoDB`,
+  postgres: `CREATE TABLE IF NOT EXISTS schema_migrations (
+      version INT NOT NULL PRIMARY KEY,
+      name VARCHAR(255) NOT NULL,
+      applied_at TIMESTAMPTZ(3) NOT NULL DEFAULT now()
+    )`,
+  sqlite: `CREATE TABLE IF NOT EXISTS schema_migrations (
+      version INTEGER NOT NULL PRIMARY KEY,
+      name TEXT NOT NULL,
+      applied_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%d %H:%M:%f', 'now'))
+    )`,
+};
+MIGRATIONS_TABLE.mysql = MIGRATIONS_TABLE.mariadb;
+
+/** The statements of one migration for one dialect (`mysql` falls back to `mariadb`). */
+export function statementsFor(migration, dialect) {
+  const s = migration.statements;
+  const list = s[dialect] ?? (dialect === 'mysql' ? s.mariadb : undefined);
+  if (!list) throw new Error(`migration ${migration.version} (${migration.name}) has no statements for ${dialect}`);
+  return list;
+}
+
+/**
+ * Applies pending migrations. Safe to run concurrently: the driver's migration lock serializes runners.
+ * @param {Database} db
+ * @param {{ log?: (msg: string) => void }} [options]
+ * @returns {Promise<number[]>} versions applied
+ */
+export async function migrate(db, { log = () => {} } = {}) {
+  return db.migrationLock(async (conn) => {
+    await conn.query(MIGRATIONS_TABLE[conn.dialect]);
     const rows = await conn.query('SELECT version FROM schema_migrations');
-    const done = new Set(rows.map((r) => r.version));
+    const done = new Set(rows.map((r) => Number(r.version)));
     const applied = [];
     for (const migration of MIGRATIONS) {
       if (done.has(migration.version)) continue;
-      // MariaDB commits DDL implicitly, so a migration is not atomic. Each statement is idempotent
-      // enough for a re-run after a crash to fail loudly rather than corrupt data.
-      for (const sql of migration.statements) await conn.query(sql);
-      await conn.query('INSERT INTO schema_migrations (version, name) VALUES (?, ?)', [migration.version, migration.name]);
+      await conn.atomic(async (q) => {
+        for (const statement of statementsFor(migration, conn.dialect)) {
+          if (typeof statement === 'function') await statement(q);
+          else await q.query(statement);
+        }
+        await q.query('INSERT INTO schema_migrations (version, name) VALUES (?, ?)', [migration.version, migration.name]);
+      });
       log(`applied migration ${migration.version}: ${migration.name}`);
       applied.push(migration.version);
     }
     return applied;
-  } finally {
-    await conn.query("SELECT RELEASE_LOCK('license_server_migrate')").catch(() => {});
-    conn.release();
-  }
+  });
 }
 
 /** True when no customer exists yet (used by the sandbox to decide whether to seed). */
-export async function isEmpty(pool) {
-  const [row] = await pool.query('SELECT COUNT(*) AS n FROM customers');
+export async function isEmpty(db) {
+  const [row] = await db.query('SELECT COUNT(*) AS n FROM customers');
   return Number(row.n) === 0;
 }

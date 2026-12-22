@@ -3,7 +3,7 @@
 import { EventEmitter } from 'node:events';
 import http from 'node:http';
 import { resolveOptions } from './config.js';
-import { createPool, migrate } from './db/index.js';
+import { createDatabase, migrate } from './db/index.js';
 import { loadSigningKeys, publicJwk } from './keys.js';
 import { createMetrics } from './metrics.js';
 import { deleteExpired } from './oidc/adapter.js';
@@ -70,7 +70,7 @@ export async function createLicenseServer(rawOptions) {
     log('WARNING: allowInsecureLocalhost is on. http:// is accepted for *.localhost. Never use this in production.');
   }
 
-  const pool = createPool(options.databaseUrl);
+  const pool = await createDatabase(options.databaseUrl);
   if (rawOptions.runMigrations !== false) await migrate(pool, { log });
 
   const signingKeys = await loadSigningKeys(options.keysDir, { overlapSeconds: options.keyRotationOverlapSeconds });
