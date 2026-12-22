@@ -156,7 +156,7 @@ The server pings every 30 s and closes a connection that missed two pongs.
 | `POST /auth/token` | `grant_type=authorization_code` (`code`, `code_verifier`, `redirect_uri`) or `grant_type=refresh_token` |
 | `POST /auth/offline/token` | Offline continuation: `{"access_token":"…","proof":"<JWT>"}` |
 | `POST /auth/logout` | `{"refresh_token":"…"}` with the bearer access token |
-| `GET /auth/status` | `{"mode","issuer","serverId","lease":{…},"lastSync",…}` |
+| `GET /auth/status` | `{"mode","issuer","serverId","offlineLogin","centralOfflineLogin":{"value","source","at"},"lease":{…},"lastSync",…}`. `offlineLogin` is the effective state: the server's `offlineLogin` option is on and the central switch is not off. `centralOfflineLogin.value` is `true`, `false` or `null` (unknown), `source` is `lease`, `login`, `sync` or `null` |
 | `POST /auth/backchannel-logout` | Back-channel logout from the license server |
 | `GET /auth/events` | Session events WebSocket |
 
@@ -179,8 +179,8 @@ All need client credentials (HTTP Basic) and `X-Server-Id`.
 
 | Endpoint | Answer |
 |---|---|
-| `GET /sync/lease` | `{"lease":"<JWT typ license-lease+jwt>"}` with `customer_id`, `license_id`, `srv`, `status`, `max_sessions`, `accounts_version`, `iat`, `exp` = `iat` + grace period, `aud` = client_id |
-| `GET /sync/accounts?since=<n>` | `{"version":n,"accounts":[{"sub","email","name","disabled","credentials_version"}]}`, only accounts linked to the calling server, `403` when offline login is off |
+| `GET /sync/lease` | `{"lease":"<JWT typ license-lease+jwt>"}` with `customer_id`, `license_id`, `srv`, `status`, `max_sessions`, `accounts_version`, `offline_login` (boolean, `true` when the customer has offline login enabled), `iat`, `exp` = `iat` + grace period, `aud` = client_id |
+| `GET /sync/accounts?since=<n>` | `{"version":n,"accounts":[{"sub","email","name","disabled","credentials_version"}]}`, only accounts linked to the calling server, `403` with `offline_login_disabled` when offline login is off |
 | `POST /sync/offline-events` | Body `{"events":[{"type":"login"\|"logout"\|"revoke","sub","sid","at","reason?"}]}`. Answer `{"accepted":n,"revokeOffline":["sid",…]}`: offline sessions older than a central login of the same account |
 | `POST /session/logout` | Body `{"refresh_token":"…"}` or `{"sid":"…"}`; revokes the session with reason `logout` |
 

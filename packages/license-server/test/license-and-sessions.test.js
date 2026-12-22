@@ -4,9 +4,9 @@ import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as admin from '../src/admin.js';
 import * as repo from '../src/repository.js';
-import { decodeJwt, refresh, relayLogin, SERVER_B1, skipWithoutDb, startLicenseServer, syncRequest, waitFor } from './helpers.js';
+import { decodeJwt, refresh, relayLogin, SERVER_B1, startLicenseServer, syncRequest, waitFor } from './helpers.js';
 
-describe('license validation', { skip: skipWithoutDb }, () => {
+describe('license validation', () => {
   let t;
   before(async () => {
     t = await startLicenseServer();
@@ -76,7 +76,7 @@ describe('license validation', { skip: skipWithoutDb }, () => {
   });
 });
 
-describe('single session', { skip: skipWithoutDb }, () => {
+describe('single session', () => {
   let t;
   before(async () => {
     t = await startLicenseServer();

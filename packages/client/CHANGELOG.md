@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0-alpha.1 (unreleased)
+## 0.1.0-alpha.1 (2026-12-21)
 
 First alpha of the client library for the customer's front end. It is meant for a pilot. The API and event names may still change before 1.0.
 

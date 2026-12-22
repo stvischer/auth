@@ -9,29 +9,49 @@ const json = (v) => JSON.stringify(v);
 // ---------- customers, licenses, clients ----------
 
 export async function upsertCustomer(db, { id, name, offlineLogin = false }) {
+  await db.query(db.sql.upsert('customers', ['id', 'name', 'offline_login'], ['id']), [id, name, offlineLogin]);
+}
+
+// Seeding again must not undo the admin CLI: on an existing row it updates only the fields that no CLI
+// command manages (customer name, max_sessions). offline_login (`customer offline-login`), status
+// (`license suspend|resume`), expires_at (`license expire`) and lease_grace_seconds (`license grace`)
+// are set when the row is created and left alone afterwards.
+export async function seedCustomer(db, { id, name, offlineLogin = false }) {
+  await db.query(db.sql.upsert('customers', ['id', 'name', 'offline_login'], ['id'], ['name']), [id, name, offlineLogin]);
+}
+
+export async function seedLicense(db, { id, customerId, status = 'active', expiresAt = null, maxSessions = 1, leaseGraceSeconds }) {
   await db.query(
-    `INSERT INTO customers (id, name, offline_login) VALUES (?, ?, ?)
-     ON DUPLICATE KEY UPDATE name = VALUES(name), offline_login = VALUES(offline_login)`,
-    [id, name, offlineLogin],
+    db.sql.upsert(
+      'licenses',
+      ['id', 'customer_id', 'status', 'expires_at', 'max_sessions', 'lease_grace_seconds', 'updated_at'],
+      ['id'],
+      ['max_sessions', 'updated_at'],
+    ),
+    [id, customerId, status, expiresAt, maxSessions, leaseGraceSeconds, new Date()],
   );
 }
 
 export async function upsertLicense(db, { id, customerId, status = 'active', expiresAt = null, maxSessions = 1, leaseGraceSeconds }) {
   await db.query(
-    `INSERT INTO licenses (id, customer_id, status, expires_at, max_sessions, lease_grace_seconds) VALUES (?, ?, ?, ?, ?, ?)
-     ON DUPLICATE KEY UPDATE status = VALUES(status), expires_at = VALUES(expires_at),
-       max_sessions = VALUES(max_sessions), lease_grace_seconds = VALUES(lease_grace_seconds)`,
-    [id, customerId, status, expiresAt, maxSessions, leaseGraceSeconds],
+    db.sql.upsert(
+      'licenses',
+      ['id', 'customer_id', 'status', 'expires_at', 'max_sessions', 'lease_grace_seconds', 'updated_at'],
+      ['id'],
+      ['status', 'expires_at', 'max_sessions', 'lease_grace_seconds', 'updated_at'],
+    ),
+    [id, customerId, status, expiresAt, maxSessions, leaseGraceSeconds, new Date()],
   );
 }
 
 export async function upsertClient(db, c) {
   await db.query(
-    `INSERT INTO oauth_clients (client_id, customer_id, client_secret, audience, redirect_uris, post_logout_redirect_uris, backchannel_logout_uri)
-     VALUES (?, ?, ?, ?, ?, ?, ?)
-     ON DUPLICATE KEY UPDATE client_secret = VALUES(client_secret), audience = VALUES(audience),
-       redirect_uris = VALUES(redirect_uris), post_logout_redirect_uris = VALUES(post_logout_redirect_uris),
-       backchannel_logout_uri = VALUES(backchannel_logout_uri)`,
+    db.sql.upsert(
+      'oauth_clients',
+      ['client_id', 'customer_id', 'client_secret', 'audience', 'redirect_uris', 'post_logout_redirect_uris', 'backchannel_logout_uri'],
+      ['client_id'],
+      ['client_secret', 'audience', 'redirect_uris', 'post_logout_redirect_uris', 'backchannel_logout_uri'],
+    ),
     [c.clientId, c.customerId, c.clientSecret, c.audience, json(c.redirectUris ?? []), json(c.postLogoutRedirectUris ?? []), c.backchannelLogoutUri ?? null],
   );
 }
@@ -73,7 +93,7 @@ const mapLicense = (r) =>
   };
 
 export async function findLicenseByCustomer(db, customerId, { forUpdate = false } = {}) {
-  const [row] = await db.query(`SELECT * FROM licenses WHERE customer_id = ?${forUpdate ? ' FOR UPDATE' : ''}`, [customerId]);
+  const [row] = await db.query(`SELECT * FROM licenses WHERE customer_id = ?${forUpdate ? db.sql.forUpdate() : ''}`, [customerId]);
   return mapLicense(row);
 }
 
@@ -91,17 +111,17 @@ export function licenseProblem(license, now = new Date()) {
 }
 
 export async function setLicenseStatus(db, customerId, status) {
-  const result = await db.query('UPDATE licenses SET status = ? WHERE customer_id = ?', [status, customerId]);
+  const result = await db.query('UPDATE licenses SET status = ?, updated_at = ? WHERE customer_id = ?', [status, new Date(), customerId]);
   return result.affectedRows > 0;
 }
 
 export async function setLicenseGrace(db, customerId, seconds) {
-  const result = await db.query('UPDATE licenses SET lease_grace_seconds = ? WHERE customer_id = ?', [seconds, customerId]);
+  const result = await db.query('UPDATE licenses SET lease_grace_seconds = ?, updated_at = ? WHERE customer_id = ?', [seconds, new Date(), customerId]);
   return result.affectedRows > 0;
 }
 
 export async function setLicenseExpiry(db, customerId, expiresAt) {
-  const result = await db.query('UPDATE licenses SET expires_at = ? WHERE customer_id = ?', [expiresAt, customerId]);
+  const result = await db.query('UPDATE licenses SET expires_at = ?, updated_at = ? WHERE customer_id = ?', [expiresAt, new Date(), customerId]);
   return result.affectedRows > 0;
 }
 
@@ -152,27 +172,26 @@ export async function upsertAccount(conn, { customerId, email, name = '', passwo
     return { id, created: true };
   }
   if (existing.customerId !== customerId) throw new Error(`account ${email} belongs to customer ${existing.customerId}`);
-  await conn.query('UPDATE accounts SET name = ?, password_hash = ?, credentials_version = credentials_version + 1, sync_version = ? WHERE id = ?', [
-    name,
-    passwordHash,
-    version,
-    existing.id,
-  ]);
+  await conn.query(
+    'UPDATE accounts SET name = ?, password_hash = ?, credentials_version = credentials_version + 1, sync_version = ?, updated_at = ? WHERE id = ?',
+    [name, passwordHash, version, new Date(), existing.id],
+  );
   return { id: existing.id, created: false };
 }
 
 export async function setPassword(conn, accountId, passwordHash) {
   const version = await nextSyncVersion(conn);
-  await conn.query('UPDATE accounts SET password_hash = ?, credentials_version = credentials_version + 1, sync_version = ? WHERE id = ?', [
+  await conn.query('UPDATE accounts SET password_hash = ?, credentials_version = credentials_version + 1, sync_version = ?, updated_at = ? WHERE id = ?', [
     passwordHash,
     version,
+    new Date(),
     accountId,
   ]);
 }
 
 export async function setAccountDisabled(conn, accountId, disabled) {
   const version = await nextSyncVersion(conn);
-  await conn.query('UPDATE accounts SET disabled = ?, sync_version = ? WHERE id = ?', [disabled, version, accountId]);
+  await conn.query('UPDATE accounts SET disabled = ?, sync_version = ?, updated_at = ? WHERE id = ?', [disabled, version, new Date(), accountId]);
 }
 
 export async function findAccountByEmail(db, email) {
@@ -181,7 +200,7 @@ export async function findAccountByEmail(db, email) {
 }
 
 export async function findAccount(db, id, { forUpdate = false } = {}) {
-  const [row] = await db.query(`SELECT * FROM accounts WHERE id = ?${forUpdate ? ' FOR UPDATE' : ''}`, [id]);
+  const [row] = await db.query(`SELECT * FROM accounts WHERE id = ?${forUpdate ? db.sql.forUpdate() : ''}`, [id]);
   return mapAccount(row);
 }
 
@@ -225,15 +244,25 @@ export async function listServers(db, customerId) {
  */
 export async function touchServer(db, { id, customerId, driftMs = null }) {
   const now = new Date();
-  const result = await db.query(
-    `INSERT INTO customer_servers (id, customer_id, first_contact_at, last_contact_at, last_drift_ms) VALUES (?, ?, ?, ?, ?)
-     ON DUPLICATE KEY UPDATE
-       last_contact_at = IF(customer_id = VALUES(customer_id) AND NOT blocked, VALUES(last_contact_at), last_contact_at),
-       last_drift_ms = IF(customer_id = VALUES(customer_id) AND NOT blocked, VALUES(last_drift_ms), last_drift_ms)`,
-    [id, customerId, now, now, driftMs],
-  );
-  // affectedRows: 1 = inserted, 2 = updated, 0 = unchanged.
-  return { server: await findServer(db, id), created: result.affectedRows === 1 };
+  // Insert-or-ignore, then a conditional update (design D4): the same on every database, and two
+  // first contacts at once still insert exactly one row.
+  const inserted = await db.query(db.sql.insertIgnore('customer_servers', ['id', 'customer_id', 'first_contact_at', 'last_contact_at', 'last_drift_ms']), [
+    id,
+    customerId,
+    now,
+    now,
+    driftMs,
+  ]);
+  const created = inserted.affectedRows === 1;
+  if (!created) {
+    await db.query('UPDATE customer_servers SET last_contact_at = ?, last_drift_ms = ? WHERE id = ? AND customer_id = ? AND NOT blocked', [
+      now,
+      driftMs,
+      id,
+      customerId,
+    ]);
+  }
+  return { server: await findServer(db, id), created };
 }
 
 export async function setServerBlocked(db, id, blocked) {
@@ -243,8 +272,7 @@ export async function setServerBlocked(db, id, blocked) {
 
 export async function linkServerAccount(db, serverId, accountId, now = new Date()) {
   await db.query(
-    `INSERT INTO server_account_links (server_id, account_id, first_login_at, latest_login_at) VALUES (?, ?, ?, ?)
-     ON DUPLICATE KEY UPDATE latest_login_at = VALUES(latest_login_at)`,
+    db.sql.upsert('server_account_links', ['server_id', 'account_id', 'first_login_at', 'latest_login_at'], ['server_id', 'account_id'], ['latest_login_at']),
     [serverId, accountId, now, now],
   );
 }
@@ -332,10 +360,15 @@ export async function enqueue(db, type, payload) {
 }
 
 export async function insertOfflineEvent(db, e) {
-  const result = await db.query(
-    `INSERT IGNORE INTO offline_events (server_id, customer_id, type, sub, sid, occurred_at, payload) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    [e.serverId, e.customerId, e.type, e.sub, e.sid, e.occurredAt, json(e.payload)],
-  );
+  const result = await db.query(db.sql.insertIgnore('offline_events', ['server_id', 'customer_id', 'type', 'sub', 'sid', 'occurred_at', 'payload']), [
+    e.serverId,
+    e.customerId,
+    e.type,
+    e.sub,
+    e.sid,
+    e.occurredAt,
+    json(e.payload),
+  ]);
   return result.affectedRows > 0;
 }
 

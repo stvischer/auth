@@ -8,7 +8,7 @@
 
 ## 2. License server: schema and site registration
 
-- [ ] 2.1 Add the migration: `customer_servers.backchannel_logout_uri` (NULL), `sessions.kind` (`central`|`offline`, default `central`), `outbox.server_id` (backfilled from the session), `offline_events.effective_at` (design M3–M6); verify migrate-up on an existing test database keeps all rows and `index.test.js` passes
+- [x] 2.1 Add the migration for every supported database: `customer_servers.backchannel_logout_uri` (NULL), `outbox.server_id` (backfilled from the session), `offline_events.effective_at` (design M3, M4, M6); offline sessions reuse the existing `sessions.origin` instead of a new `sessions.kind` (M5). Verify migrate-up on an existing test database keeps all rows (`test/migration-3.test.js` on MariaDB, MySQL, PostgreSQL and SQLite) and the license server suite passes
 - [ ] 2.2 Add the CLI commands `server add <uuid> --customer <id> [--backchannel <url>]` and `server set-backchannel <uuid> <url|--clear>`, show the URI in `server list`, and accept a `servers` array per customer in seed files; verify with new cases in `cli.test.js` (pre-registered UUID keeps its URI on first contact, `https` or `*.localhost` only)
 - [ ] 2.3 Raise `backchannel_uri_missing` on first contact when neither the site nor the client has a URI; verify with a case in `relay-and-servers.test.js`
 - [ ] 2.4 Document the site commands and the `servers` seed field in `packages/license-server/README.md` and in the root README's onboarding steps; verify that the documented commands run against the test database

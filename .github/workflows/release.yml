@@ -22,7 +22,15 @@ permissions:
   packages: write
 
 jobs:
+  # The license server is tested against every supported database before it is released.
+  databases:
+    if: startsWith(github.ref_name, 'license-server@')
+    uses: ./.github/workflows/license-server-databases.yml
+
   release:
+    needs: [databases]
+    # Runs for the other packages too, where the database job is skipped.
+    if: ${{ !failure() && !cancelled() }}
     runs-on: ubuntu-latest
     services:
       mariadb:

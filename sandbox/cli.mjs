@@ -281,7 +281,7 @@ function seed(state) {
   });
   if (stale.length) {
     console.log(`The sandbox data was seeded for another port (${stale.join(', ')}); now using port ${state.port}.`);
-    console.log(`Applying ${SEED_FILE} again: clients and licenses are set back to the seed values; accounts are kept.`);
+    console.log(`Applying ${SEED_FILE} again: clients are rewritten from the seed values; license settings and accounts are kept.`);
   } else {
     console.log(`Seeding the license server from ${SEED_FILE} (only if the database is empty)...`);
   }

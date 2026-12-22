@@ -1,7 +1,7 @@
 // Public API of @stvischer/license-server.
 export { createLicenseServer } from './server.js';
 export { resolveOptions, DEFAULTS, ConfigurationError } from './config.js';
-export { createPool, migrate, transaction } from './db/index.js';
+export { createDatabase, createPool, migrate, transaction, SUPPORTED_SCHEMES } from './db/index.js';
 export { runCli, optionsFromEnv, parseDuration } from './cli.js';
 export { rotateSigningKey, loadSigningKeys } from './keys.js';
 export { hashPassword, verifyPassword } from './passwords.js';

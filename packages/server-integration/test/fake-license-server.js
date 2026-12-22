@@ -36,6 +36,9 @@ export async function startFakeLicenseServer(opts = {}) {
   let leaseIat = null;
   let revokeOfflineAnswer = [];
   let backchannelUrl = null;
+  // The customer's central offline login switch: lease claim, relay field and account sync.
+  let offlineLogin = opts.offlineLogin ?? true;
+  let leaseClaim = true;
 
   const server = http.createServer();
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
@@ -82,6 +85,11 @@ export async function startFakeLicenseServer(opts = {}) {
       if (status) leaseStatus = status;
       if (grace) leaseGrace = grace;
       if (iat !== undefined) leaseIat = iat;
+    },
+    /** Sets the central switch. `leaseClaim: false` leaves the claim out of the lease, like an older license server. */
+    setOfflineLogin(value, { leaseClaim: withClaim = true } = {}) {
+      offlineLogin = value;
+      leaseClaim = withClaim;
     },
     setRevokeOffline(sids) {
       revokeOfflineAnswer = sids;
@@ -149,7 +157,7 @@ export async function startFakeLicenseServer(opts = {}) {
       refresh_token: refresh,
       id_token: await sign({ sub: account.sub, sid, email: account.email, name: account.name, auth_time: session.authTime }, 'JWT', 300, clientId),
       credentials_version: account.credentialsVersion,
-      offline_login: true,
+      offline_login: offlineLogin,
     };
   }
 
@@ -197,7 +205,15 @@ export async function startFakeLicenseServer(opts = {}) {
     if (url.pathname === '/sync/lease') {
       const iat = leaseIat ?? Math.floor(Date.now() / 1000);
       const lease = await sign(
-        { customer_id: clientId, license_id: `${clientId}-license`, srv: serverId, status: leaseStatus, max_sessions: 1, accounts_version: syncVersion },
+        {
+          customer_id: clientId,
+          license_id: `${clientId}-license`,
+          srv: serverId,
+          status: leaseStatus,
+          max_sessions: 1,
+          accounts_version: syncVersion,
+          ...(leaseClaim && { offline_login: offlineLogin }),
+        },
         TOKEN_TYPES.LEASE,
         leaseGrace,
         clientId,
@@ -206,6 +222,7 @@ export async function startFakeLicenseServer(opts = {}) {
       return json(res, 200, { lease, status: leaseStatus, expires_in: leaseGrace });
     }
     if (url.pathname === '/sync/accounts') {
+      if (!offlineLogin) return json(res, 403, { error: 'offline_login_disabled', error_description: 'offline login is not enabled for this customer' });
       const since = Number(url.searchParams.get('since') ?? 0);
       const changed = [...accounts.values()].filter((a) => a.version > since && a.customer === clientId);
       return json(res, 200, {

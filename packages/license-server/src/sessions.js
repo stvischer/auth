@@ -77,7 +77,7 @@ export function createSessionService({ pool, onCommitted = () => {} }) {
     /** Revokes one session. Returns true if it was active. */
     async revoke(sid, reason) {
       const revoked = await transaction(pool, async (conn) => {
-        const [row] = await conn.query('SELECT * FROM sessions WHERE id = ? FOR UPDATE', [sid]);
+        const [row] = await conn.query(`SELECT * FROM sessions WHERE id = ?${conn.sql.forUpdate()}`, [sid]);
         if (!row) return [];
         return revokeInTx(conn, [await repo.findSession(conn, sid)], reason);
       });
@@ -88,7 +88,7 @@ export function createSessionService({ pool, onCommitted = () => {} }) {
     /** Revokes every active session of a license (design D9, reason `license_invalid`). */
     async revokeLicense(licenseId, reason = REVOCATION_REASONS.LICENSE_INVALID) {
       const revoked = await transaction(pool, async (conn) => {
-        await conn.query("SELECT id FROM sessions WHERE license_id = ? AND status = 'active' FOR UPDATE", [licenseId]);
+        await conn.query(`SELECT id FROM sessions WHERE license_id = ? AND status = 'active'${conn.sql.forUpdate()}`, [licenseId]);
         return revokeInTx(conn, await repo.activeSessionsForLicense(conn, licenseId), reason);
       });
       if (revoked.length) onCommitted();

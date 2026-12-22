@@ -5,11 +5,11 @@ import { mkdtemp, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { runCli } from '../src/cli.js';
-import { createPool } from '../src/db/index.js';
+import { createDatabase } from '../src/db/index.js';
 import * as repo from '../src/repository.js';
-import { createTestDatabase, skipWithoutDb } from './helpers.js';
+import { createTestDatabase } from './helpers.js';
 
-describe('CLI', { skip: skipWithoutDb }, () => {
+describe('CLI', () => {
   let db;
   let env;
   let pool;
@@ -34,7 +34,7 @@ describe('CLI', { skip: skipWithoutDb }, () => {
       }),
     );
     env = { DATABASE_URL: db.url, LEASE_GRACE_PERIOD_S: '600', ORIGIN: 'http://customer-a.localhost', KEYS_DIR: dir, SEED: seedFile };
-    pool = createPool(db.url);
+    pool = await createDatabase(db.url);
   });
   after(async () => {
     await pool?.end();

@@ -7,7 +7,7 @@ The sandbox's reference customer server: a plain Node `http` app that mounts `@s
 ## Requirements
 
 ### Requirement: One customer server, configured from the environment
-The sandbox SHALL run customer A and customer B from the same customer-server code in `sandbox/customer-server/`. Every per-customer setting (server UUID, issuer URL, public URL, client id and secret, instance name, state directory, `offlineLogin`, offline store key, Redis URL, timing values) MUST come from environment variables. The server UUID (`SERVER_ID`) MUST come from a per-customer `.env` file (`sandbox/customers/<customer>.env`) and MUST be a valid UUID. The audience MUST be derived from the origin of the public URL. The server MUST refuse to start, with a message naming the variable, when a required variable is missing or malformed, and MUST log its resolved configuration at start with secrets masked.
+The sandbox SHALL run customer A and customer B from the same customer-server code in `sandbox/customer-server/`. Every per-customer setting (server UUID, issuer URL, public URL, client id and secret, instance name, state directory, `offlineLogin`, offline store key, Redis URL, timing values) MUST come from environment variables. The audience MUST be derived from the origin of the public URL.
 
 #### Scenario: Two customers from one code base
 - **WHEN** the stack is up
@@ -167,3 +167,17 @@ With the `multi` Compose profile, the sandbox SHALL run a second customer A inst
 #### Scenario: Revocation crosses instances
 - **WHEN** the back-channel logout for a session reaches `customer-a` and that session's WebSocket is held by `customer-a-2`
 - **THEN** the client still receives `session.revoked`
+
+### Requirement: Server UUID from the customer's .env file
+The server UUID (`SERVER_ID`) MUST come from a per-customer `.env` file (`sandbox/customers/<customer>.env`) and MUST be a valid UUID.
+
+#### Scenario: Server UUID missing
+- **WHEN** `SERVER_ID` is not set for customer B
+- **THEN** customer B refuses to start and names `SERVER_ID`
+
+### Requirement: Configuration is checked and logged at start
+The server MUST refuse to start, with a message naming the variable, when a required variable is missing or malformed, and MUST log its resolved configuration at start with secrets masked.
+
+#### Scenario: Malformed public URL
+- **WHEN** the customer server is started with a `PUBLIC_URL` that is not an http(s) URL
+- **THEN** it exits with a non-zero code before listening, and the log names `PUBLIC_URL`

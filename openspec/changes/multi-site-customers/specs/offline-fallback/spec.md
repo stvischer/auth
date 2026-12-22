@@ -3,7 +3,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Continuation of existing sessions while offline
-While in offline mode, the customer server SHALL issue offline access tokens to clients that present a central access token (expired or not) together with a proof signed by the key whose thumbprint is in the token's `ofk` claim. This SHALL only be allowed if the token signature, `aud`, `srv` (this customer server's UUID) and `ofk` proof are valid, the `sid` is not revoked, and `auth_time` is within `offlineSessionMaxAge` (default 12 h). Offline access tokens SHALL be signed with the customer server's own key, carry `amr: ["offline"]` and the same `sub` and `sid`, and live 15 minutes.
+While in offline mode, the customer server SHALL issue offline access tokens to clients that present a central access token (expired or not) together with a proof signed by the key whose thumbprint is in the token's `ofk` claim. This SHALL only be allowed if the token signature, `aud`, `srv` (this customer server's UUID) and `ofk` proof are valid, the `sid` is not revoked, and `auth_time` is within `offlineSessionMaxAge` (default 12 h).
 
 #### Scenario: Logged-in user keeps working during an outage
 - **WHEN** the license server goes down, and five minutes later the client's central access token expires and the refresh at the customer server fails with `central_unavailable`

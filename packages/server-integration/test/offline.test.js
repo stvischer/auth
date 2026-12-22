@@ -396,3 +396,172 @@ describe('reconciliation after recovery', () => {
     }
   });
 });
+
+describe('central offline login switch', () => {
+  const CONTRADICTION = /switched off for this customer at the license server: offline sign-in is disabled/;
+
+  /** Like setup(), with the customer's central switch set at the fake license server first. */
+  async function setupCentral(value, { leaseClaim = true } = {}) {
+    const fake = await startFakeLicenseServer();
+    fake.setOfflineLogin(value, { leaseClaim });
+    fake.addAccount('alice@a.test', 'sandbox');
+    fake.addAccount('bob@a.test', 'sandbox');
+    const stack = await startStack({ fake, options: STORE });
+    await leaseReady(stack);
+    // The first maintenance run ends with the account sync; maintenance(true) is a no-op until then.
+    await waitFor(() => stack.auth.status().centralOfflineLogin.source === 'sync');
+    return stack;
+  }
+  const central = (stack) => stack.auth.status().centralOfflineLogin;
+  const stored = async (stack) => (await stack.auth.internals.credentials.list()).length;
+
+  test('local on, central off: nothing stored, offline login fails with central_login_unavailable, continuation works', async () => {
+    const stack = await setupCentral(false);
+    try {
+      await waitFor(() => central(stack).value === false);
+      const { client, tokens } = await login(stack, 'alice@a.test');
+      assert.equal(await stored(stack), 0);
+      await goOffline(stack);
+      const r = await offlineLogin(stack, 'alice@a.test');
+      assert.equal(r.error, 'central_login_unavailable');
+      assert.equal((await offlineToken(stack, client, tokens.access_token)).status, 200);
+    } finally {
+      await stack.stop();
+    }
+  });
+
+  test('both on: the lease claim is taken over and offline login works', async () => {
+    const stack = await setupCentral(true);
+    try {
+      await waitFor(() => central(stack).source === 'lease' || central(stack).source === 'sync');
+      assert.equal(central(stack).value, true);
+      await login(stack, 'alice@a.test');
+      await goOffline(stack);
+      const r = await offlineLogin(stack, 'alice@a.test');
+      assert.ok(r.tokens?.access_token, r.html);
+    } finally {
+      await stack.stop();
+    }
+  });
+
+  test('status shows both switches', async () => {
+    const stack = await setupCentral(false);
+    try {
+      await waitFor(() => central(stack).value === false);
+      const status = await (await fetch(`${stack.base}/auth/status`)).json();
+      assert.equal(status.offlineLogin, false);
+      assert.equal(status.centralOfflineLogin.value, false);
+      assert.ok(['lease', 'sync'].includes(status.centralOfflineLogin.source));
+      assert.ok(Date.parse(status.centralOfflineLogin.at));
+    } finally {
+      await stack.stop();
+    }
+  });
+
+  test('lease without the claim: unknown at first, off after the account sync answers 403', async () => {
+    const stack = await setupCentral(false, { leaseClaim: false });
+    try {
+      assert.equal(stack.auth.internals.lease.claims.offline_login, undefined);
+      await waitFor(() => central(stack).value === false);
+      assert.equal(central(stack).source, 'sync');
+      assert.equal(stack.auth.status().offlineLogin, false);
+    } finally {
+      await stack.stop();
+    }
+  });
+
+  test('restart during an outage: the central switch stays off', async () => {
+    // Without the lease claim, only the saved runtime state knows the switch after the restart.
+    const stack = await setupCentral(false, { leaseClaim: false });
+    await waitFor(() => central(stack).value === false);
+    await goOffline(stack);
+    await stack.stop({ keepFake: true });
+    const restarted = await startStack({ fake: stack.fake, stateDir: stack.stateDir, options: STORE });
+    try {
+      assert.equal(restarted.auth.mode, 'offline');
+      assert.equal(restarted.auth.status().centralOfflineLogin.value, false);
+      assert.equal(restarted.auth.status().offlineLogin, false);
+      const r = await offlineLogin(restarted, 'alice@a.test');
+      assert.equal(r.error, 'central_login_unavailable');
+    } finally {
+      await restarted.stop();
+    }
+  });
+
+  test('relay answer with offline_login false: the login works, nothing is stored for it', async () => {
+    const stack = await setupCentral(true);
+    try {
+      await waitFor(() => central(stack).value === true);
+      stack.fake.setOfflineLogin(false);
+      const { tokens } = await login(stack, 'alice@a.test');
+      assert.ok(tokens.access_token);
+      assert.equal(await stored(stack), 0);
+      assert.equal(central(stack).source, 'login');
+    } finally {
+      await stack.stop();
+    }
+  });
+
+  test('switched off centrally while running: store empty after the next lease fetch, logged exactly once', async () => {
+    const stack = await setupCentral(true);
+    try {
+      await waitFor(() => central(stack).value === true);
+      await login(stack, 'alice@a.test');
+      await login(stack, 'bob@a.test');
+      assert.equal(await stored(stack), 2);
+      stack.fake.setOfflineLogin(false);
+      await stack.auth.internals.maintenance(true);
+      assert.equal(central(stack).value, false);
+      assert.equal(await stored(stack), 0);
+      await stack.auth.internals.maintenance(true);
+      assert.equal(stack.logs.filter((l) => CONTRADICTION.test(l)).length, 1);
+      // A stored user from before cannot sign in offline.
+      await goOffline(stack);
+      const r = await offlineLogin(stack, 'alice@a.test');
+      assert.equal(r.error, 'central_login_unavailable');
+    } finally {
+      await stack.stop();
+    }
+  });
+
+  test('switched back on centrally: the next online login stores again, offline login works later', async () => {
+    const stack = await setupCentral(false);
+    try {
+      await waitFor(() => central(stack).value === false);
+      stack.fake.setOfflineLogin(true);
+      await stack.auth.internals.maintenance(true);
+      assert.equal(central(stack).value, true);
+      await login(stack, 'alice@a.test');
+      assert.equal(await stored(stack), 1);
+      await goOffline(stack);
+      const r = await offlineLogin(stack, 'alice@a.test');
+      assert.ok(r.tokens?.access_token, r.html);
+    } finally {
+      await stack.stop();
+    }
+  });
+
+  test('deleting fails: offline login stays off, the next signal deletes again', async () => {
+    const stack = await setupCentral(true);
+    try {
+      await waitFor(() => central(stack).value === true);
+      await login(stack, 'alice@a.test');
+      const store = stack.auth.internals.credentials;
+      const deleteAll = store.deleteAll;
+      store.deleteAll = async () => {
+        throw new Error('disk full');
+      };
+      stack.fake.setOfflineLogin(false);
+      await stack.auth.internals.maintenance(true);
+      assert.equal(await stored(stack), 1);
+      assert.equal(stack.auth.status().offlineLogin, false);
+      assert.ok(stack.logs.some((l) => /deleting stored credentials failed/.test(l)));
+      store.deleteAll = deleteAll;
+      await stack.auth.internals.maintenance(true);
+      assert.equal(await stored(stack), 0);
+      assert.equal(stack.logs.filter((l) => CONTRADICTION.test(l)).length, 1);
+    } finally {
+      await stack.stop();
+    }
+  });
+});

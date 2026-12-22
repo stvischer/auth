@@ -1,6 +1,31 @@
 # Changelog
 
-## 0.1.0-alpha.1 (unreleased)
+## Unreleased
+
+### Features
+
+- **More databases.** Besides MariaDB 11.4+, the license server now runs on MySQL 8.4+, PostgreSQL 15+ and SQLite (built-in `node:sqlite`). The scheme of `DATABASE_URL` picks the database: `mariadb://`, `mysql://`, `postgres://`/`postgresql://` or `sqlite:/path/file.db`. For `mariadb://` and `mysql://` the server's version decides between MariaDB and MySQL, so a MariaDB behind `mysql://` keeps working.
+- **PostgreSQL needs `pg`.** It is an optional peer dependency and is loaded only for `postgres://` URLs: `npm install pg`.
+- **SQLite is for one instance only** (development, tests, small installations). Several license server instances need MariaDB, MySQL or PostgreSQL.
+- **Version check at startup.** A database server older than the minimum version stops the start before any migration runs.
+- **`createDatabase(url)`** connects to any of these databases and is what `migrate`, `transaction` and the `admin` functions take.
+- Existing MariaDB installations need no configuration change.
+
+### Breaking changes
+
+- **`createPool` is deprecated and now asynchronous.** It is an alias of `createDatabase` and returns a promise of the database object, not a `mariadb.Pool`. Code that called `createPool(url).query(…)` or used methods of the MariaDB pool (`getConnection`, `end` still exists) must switch to `await createDatabase(url)` with `query` and `transaction`. The exported types change accordingly.
+
+### Fixes
+
+- **Several instances sharing one `KEYS_DIR` no longer race on `keys.json`.** Every change to the file (creating the first key, pruning retired keys, `keys rotate`) now runs under `keys.json.lock`. Instances that start together on an empty directory get the same key, instead of each signing with its own while only one ends up in the file. Pruning at startup can no longer undo a rotation, and two writes in one process no longer share a temporary file. A lock left by a crashed process is removed after 30 seconds.
+- **Seeding again no longer undoes changes made with the CLI.** For an existing customer, `seed` (without `--if-empty`) used to reset the license status, expiry date and lease grace period and the customer's offline login switch to the file's values, so a suspended license became active again. These are now set only when a customer is created. Customer name, `maxSessions` and the client (secret, audience, back-channel URI) are still updated from the file.
+
+### Changes
+
+- **The license lease carries the offline login switch.** Every lease now has the boolean claim `offline_login`, `true` when offline login is enabled for the customer. Customer servers from the same release use it to stop offline logins and delete stored password hashes when the switch is off, also during an outage. Older customer servers ignore the claim.
+- **Migration 3 (customer sites)** runs at startup on every database. It adds `customer_servers.backchannel_logout_uri` (empty at first), `outbox.server_id` with the index `outbox_server_pending`, and `offline_events.effective_at`. Pending `session.revoked` events get the server of their session, or the `serverId` in the event if the session is gone; `effective_at` starts as `occurred_at`. No data is removed. Offline sessions keep using `sessions.origin`.
+
+## 0.1.0-alpha.1 (2026-12-21)
 
 First alpha of the central license and auth server. It is meant for a pilot with a small number of customers. Interfaces and the database schema may still change before 1.0.
 

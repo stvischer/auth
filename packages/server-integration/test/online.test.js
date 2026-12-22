@@ -7,6 +7,8 @@ import path from 'node:path';
 import { createAuthServer, ConfigurationError } from '../src/index.js';
 import { api, AUDIENCE, connectWs, exchange, login, newClient, openForm, postJson, SERVER_ID, sleep, startStack, submitForm, waitFor } from './helpers.js';
 import { startFakeLicenseServer } from './fake-license-server.js';
+import http from 'node:http';
+import WebSocket, { WebSocketServer } from 'ws';
 
 const base = { issuer: 'http://license.localhost', audience: AUDIENCE, clientId: 'c', clientSecret: 's', stateDir: '/tmp/x', allowInsecureLocalhost: true };
 
@@ -339,5 +341,29 @@ describe('session events WebSocket', () => {
     stack.fake.setDown(false);
     await waitFor(() => c.messages.some((m) => m.type === 'mode' && m.mode === 'online'));
     c.ws.close();
+  });
+  test('accept(): a socket from another WebSocket server is subscribed, revoked and counted', async () => {
+    const other = new WebSocketServer({ noServer: true });
+    const server = http.createServer();
+    server.on('upgrade', (req, socket, head) => other.handleUpgrade(req, socket, head, (ws) => stack.auth.internals.hub.accept(ws, req)));
+    await new Promise((r) => server.listen(0, '127.0.0.1', r));
+    try {
+      const ws = new WebSocket(`ws://127.0.0.1:${server.address().port}/somewhere`);
+      const messages = [];
+      ws.on('message', (d) => messages.push(JSON.parse(String(d))));
+      const closed = new Promise((resolve) => ws.on('close', (code) => resolve(code)));
+      await new Promise((r) => ws.once('open', r));
+      ws.send(JSON.stringify({ type: 'auth', access_token: await stack.fake.accessToken({ sid: 'W7', sub: 'u7' }) }));
+      await waitFor(() => messages.length);
+      assert.deepEqual(messages[0], { type: 'subscribed', sid: 'W7', mode: 'online' });
+      assert.equal(stack.auth.internals.hub.connectionCount('W7'), 1);
+      await stack.fake.sendBackchannel(`${stack.base}/auth/backchannel-logout`, { sid: 'W7', sub: 'u7', reason: 'logout' });
+      assert.equal(await closed, 4001);
+      assert.deepEqual(messages.at(-1), { type: 'session.revoked', sid: 'W7', reason: 'logout' });
+    } finally {
+      other.close();
+      server.closeAllConnections();
+      await new Promise((r) => server.close(r));
+    }
   });
 });

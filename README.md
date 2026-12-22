@@ -10,11 +10,12 @@ Dieses Monorepo enthält einen zentralen Lizenzserver und zwei Bibliotheken. Zus
 
 Weitere Unterlagen:
 
+- Jede Einstellung aller drei Pakete, die Werte, die zusammenpassen müssen, und Beispielkonfigurationen stehen im [Konfigurationshandbuch](docs/configuration.md).
 - Das Protokoll zwischen den Paketen (Header, Grants, Claims, Nachrichten, Fehlercodes) steht in [`docs/protocol.md`](docs/protocol.md).
 - Die fachlichen Anforderungen stehen in [`openspec/specs`](openspec/specs).
 - Das Design mit seinen Entscheidungen D1–D13 steht in [`design.md`](openspec/changes/archive/2026-12-21-add-central-auth-single-session/design.md).
 
-Die READMEs der Pakete beschreiben jede Option im Detail. Diese Datei erklärt das Zusammenspiel.
+Die READMEs der Pakete beschreiben ihre API und Optionen, das [Konfigurationshandbuch](docs/configuration.md) die gesamte Konfiguration. Diese Datei erklärt das Zusammenspiel.
 
 > **Status: Alpha (`0.1.0-alpha.1`).** Gedacht für einen Pilotbetrieb mit wenigen Kunden. Schnittstellen und Datenbankschema können sich bis 1.0 noch ändern. Die bekannten Einschränkungen stehen [am Ende](#bekannte-einschränkungen).
 
@@ -36,12 +37,12 @@ Die READMEs der Pakete beschreiben jede Option im Detail. Diese Datei erklärt d
 ```text
 Browser-Tabs (auth-client)  ──PKCE, /auth/*──────────►  Kunden-Server (auth-server)  ──Relay-Grant, X-Server-Id──►  Lizenzserver
   Leader: Refresh,          ◄──session.revoked, mode──     Anmeldeformular,             ◄──Back-Channel-Logout──────    oidc-provider,
-  WebSocket, Modusabfrage        (WebSocket)                Tokenprüfung, Sperrliste,       (signiert, aus Outbox)       Sitzungen in MariaDB,
+  WebSocket, Modusabfrage        (WebSocket)                Tokenprüfung, Sperrliste,       (signiert, aus Outbox)       Sitzungen in SQL-DB,
   übrige Tabs: BroadcastChannel                             offline: Lease, lokaler                                      Leases, Account-Sync
                                                             Passwortspeicher, Journal
 ```
 
-- **Lizenzserver.** Er läuft einmal zentral und kennt alle Kunden, ihre Lizenzen, Accounts und Sitzungen (in MariaDB). Er stellt alle Tokens aus und entscheidet, welche Sitzung gültig ist.
+- **Lizenzserver.** Er läuft einmal zentral und kennt alle Kunden, ihre Lizenzen, Accounts und Sitzungen in einer SQL-Datenbank (MariaDB, MySQL, PostgreSQL oder SQLite). Er stellt alle Tokens aus und entscheidet, welche Sitzung gültig ist.
 - **Kunden-Server.** Das ist der Webserver eines Kunden, in den `@stvischer/auth-server` eingebunden ist. Er zeigt das Anmeldeformular, prüft Tokens bei API-Aufrufen und hält die WebSocket-Verbindung zu den Browsern. Jeder Kunden-Server hat eine feste UUID (`SERVER_ID`), mit der er sich beim Lizenzserver ausweist.
 - **Client.** Die Anwendung im Browser (oder ein Node-Programm) verwendet `@stvischer/auth-client`. Er spricht **nur mit seinem Kunden-Server, nie direkt mit dem Lizenzserver**.
 
@@ -108,7 +109,7 @@ Ist der Lizenzserver wieder erreichbar:
 
 | Komponente | Voraussetzung |
 | --- | --- |
-| Lizenzserver | Node.js 22.5 oder neuer, MariaDB 11.4 oder neuer (InnoDB), optional Redis |
+| Lizenzserver | Node.js 22.5 oder neuer, MariaDB 11.4+, MySQL 8.4+, PostgreSQL 15+ (mit `npm install pg`) oder SQLite (nur eine Instanz), optional Redis |
 | Kunden-Server | Node.js 22.5 oder neuer (nutzt das eingebaute `node:sqlite`), Redis bei mehreren Instanzen |
 | Client | aktueller Browser oder Node.js 22.5 oder neuer, keine Abhängigkeiten |
 
@@ -135,7 +136,7 @@ npm install @stvischer/auth-client@alpha      # Frontend des Kunden
 
 ### Lizenzserver einrichten
 
-1. **Datenbank anlegen.** Eine leere MariaDB-Datenbank und ein Benutzer mit vollen Rechten darauf.
+1. **Datenbank anlegen.** Eine leere Datenbank und ein Benutzer mit vollen Rechten darauf. MariaDB, MySQL und PostgreSQL gehen gleichermaßen. SQLite reicht für eine einzelne Instanz (`DATABASE_URL=sqlite:/var/lib/license-server/license.db`). Die URL-Formen und Grenzen stehen im [README des Lizenzservers](packages/license-server/README.md#datenbanken).
 2. **Umgebung setzen.**
 
    ```sh
@@ -182,7 +183,7 @@ npm install @stvischer/auth-client@alpha      # Frontend des Kunden
    license-server start                            # wendet Migrationen selbst an
    ```
 
-   Alternativ startet `SEED_FILE=customers.json license-server start` und spielt die Datei ein, wenn die Datenbank leer ist. Accounts, die schon existieren, überspringt das Seeding.
+   Alternativ startet `SEED_FILE=customers.json license-server start` und spielt die Datei ein, wenn die Datenbank leer ist. Accounts, die schon existieren, überspringt das Seeding. Was die CLI verwaltet (Status, Ablaufdatum und Kulanzzeit der Lizenz, Offline-Login-Schalter), setzt die Seed-Datei nur beim Anlegen eines Kunden. Ein erneutes Einspielen ändert es nicht mehr.
 
    Im eigenen Code geht es auch ohne CLI:
 
@@ -195,6 +196,7 @@ npm install @stvischer/auth-client@alpha      # Frontend des Kunden
    ```
 
 5. **Reverse-Proxy.** Der Lizenzserver gehört hinter einen TLS-terminierenden Proxy. Nach außen erreichbar sein müssen nur die Endpunkte für die Kunden-Server: Discovery (`/.well-known/openid-configuration`), `/jwks`, `/token`, `/token/revocation`, `/sync/*` und `/session/logout`. `/healthz` und `/metrics` gehören ins interne Netz.
+6. **Mehrere Instanzen** des Lizenzservers teilen sich eine Datenbank (nicht SQLite) und ein `KEYS_DIR`, etwa auf einem gemeinsamen Volume. Redis ist dafür nicht nötig. Siehe [Mehrere Instanzen](packages/license-server/README.md#mehrere-instanzen) im README des Lizenzservers.
 
 ### Kunden-Server einbinden
 
@@ -359,7 +361,8 @@ Abwägungen:
 - **Metriken:** `GET /metrics` am Lizenzserver liefert Prometheus-Metriken, aber nur mit gesetztem `METRICS_TOKEN` und dem Header `Authorization: Bearer <token>`. Ohne Token antwortet der Endpunkt mit 404. Die Zähler enthalten Kunden- und Server-Kennungen, das Token gehört daher nicht in öffentliche Konfiguration.
 - **Alarme:** Der Lizenzserver meldet unter anderem neue Server-UUIDs, Uhrzeitabweichungen eines Kunden-Servers, wiederholt fehlgeschlagene Back-Channel-Logouts sowie lange oder häufige Offline-Phasen. Ohne `onAlert` landen sie als `ALERT {…}` im Log.
 - **Rate-Limits:** Anmeldungen sind pro Account (10/min), pro IP-Adresse des Benutzers (30/min) und pro Kunden-Server (600/min) begrenzt.
-- **Backups:** MariaDB-Datenbank und `KEYS_DIR` des Lizenzservers; `stateDir` jedes Kunden-Servers. Den `offlineStoreKey` getrennt davon aufbewahren.
+- **Backups:** Datenbank (bzw. SQLite-Datei) und `KEYS_DIR` des Lizenzservers; `stateDir` jedes Kunden-Servers. Den `offlineStoreKey` getrennt davon aufbewahren.
+- **Vor der Inbetriebnahme:** die [Checkliste](docs/configuration.md#9-checkliste-vor-der-inbetriebnahme) im Konfigurationshandbuch durchgehen.
 
 ## Bekannte Einschränkungen
 
@@ -396,7 +399,7 @@ Danach <http://customer-a.localhost> im Browser öffnen und den Abläufen in der
 
 ```text
 packages/   die drei npm-Pakete (jedes steht für sich, keine Importe untereinander)
-docs/       protocol.md
+docs/       protocol.md (Protokoll), configuration.md (Konfigurationshandbuch)
 test/       paketübergreifende Tests: Contract, Browser (Playwright), E2E, Installation
 sandbox/    Docker-Umgebung für manuelle und automatische Tests, siehe sandbox/README.md
 openspec/   Design, Spezifikationen und Aufgabenlisten
@@ -418,7 +421,7 @@ npm run test:install     # npm pack → Installation in ein leeres Projekt → I
 npm run lint && npm run format:check && npm run typecheck
 ```
 
-Ohne `TEST_DATABASE_URL` bzw. `TEST_REDIS_URL` werden die betreffenden Tests übersprungen.
+Ohne `TEST_DATABASE_URL` laufen die Tests des Lizenzservers auf SQLite. Die Contract- und E2E-Tests, die eine MariaDB brauchen, werden dann übersprungen, ebenso die Redis-Tests ohne `TEST_REDIS_URL`. `TEST_DATABASE_URL` darf für die Tests des Lizenzservers auch auf MySQL oder PostgreSQL zeigen (siehe [README des Lizenzservers](packages/license-server/README.md#entwicklung)). Die E2E-Tests laufen nur gegen MariaDB.
 
 ### Releases
 

@@ -3,7 +3,7 @@
 import { readFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import * as admin from './admin.js';
-import { createPool, isEmpty, migrate } from './db/index.js';
+import { createDatabase, isEmpty, migrate } from './db/index.js';
 import { rotateSigningKey } from './keys.js';
 import { createLicenseServer } from './server.js';
 import { DEFAULTS } from './config.js';
@@ -25,7 +25,7 @@ const HELP = `Usage: license-server <command> [options]
   keys rotate                             new signing key; restart the server to use it
 
 Environment:
-  DATABASE_URL  mariadb://user:pass@host:3306/db          (all commands)
+  DATABASE_URL  mariadb://, mysql://, postgres:// or sqlite:/path/file.db  (all commands)
   ISSUER        public issuer URL                          (start)
   KEYS_DIR      directory for keys.json                    (start, keys)
   PORT          default 3000                               (start)
@@ -83,7 +83,7 @@ export function optionsFromEnv(env) {
 }
 
 async function withPool(env, fn) {
-  const pool = createPool(requireEnv(env, 'DATABASE_URL'), { connectionLimit: 2 });
+  const pool = await createDatabase(requireEnv(env, 'DATABASE_URL'), { connectionLimit: 2 });
   try {
     await migrate(pool);
     return await fn(pool);

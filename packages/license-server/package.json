@@ -33,6 +33,14 @@
     "oidc-provider": "9.16.0",
     "redis": "^5.12.5"
   },
+  "peerDependencies": {
+    "pg": "^8"
+  },
+  "peerDependenciesMeta": {
+    "pg": {
+      "optional": true
+    }
+  },
   "types": "./types/index.d.ts",
   "publishConfig": {
     "registry": "https://npm.pkg.github.com",
@@ -45,5 +53,8 @@
     "type": "git",
     "url": "git+https://github.com/stvischer/auth.git",
     "directory": "packages/license-server"
+  },
+  "devDependencies": {
+    "pg": "^8.23.1"
   }
 }
