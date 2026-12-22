@@ -1,6 +1,6 @@
 {
   "name": "@stvischer/license-server",
-  "version": "0.1.0-alpha.1",
+  "version": "0.1.0-alpha.2",
   "description": "Central license server: OAuth 2.0 Authorization Server and OpenID Provider with license checks and single-session enforcement.",
   "type": "module",
   "exports": {
@@ -43,8 +43,8 @@
   },
   "types": "./types/index.d.ts",
   "publishConfig": {
-    "registry": "https://npm.pkg.github.com",
-    "access": "restricted"
+    "registry": "https://registry.npmjs.org",
+    "access": "public"
   },
   "bin": {
     "license-server": "./bin/license-server.js"

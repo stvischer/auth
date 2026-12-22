@@ -1,6 +1,6 @@
 {
   "name": "@stvischer/auth-client",
-  "version": "0.1.0-alpha.1",
+  "version": "0.1.0-alpha.2",
   "description": "Client library: login, token handling, refresh, forced-logout event bus and multi-tab coordination.",
   "type": "module",
   "exports": {
@@ -28,8 +28,8 @@
   "types": "./types/index.d.ts",
   "sideEffects": false,
   "publishConfig": {
-    "registry": "https://npm.pkg.github.com",
-    "access": "restricted"
+    "registry": "https://registry.npmjs.org",
+    "access": "public"
   },
   "repository": {
     "type": "git",

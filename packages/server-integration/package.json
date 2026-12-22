@@ -1,6 +1,6 @@
 {
   "name": "@stvischer/auth-server",
-  "version": "0.1.0-alpha.1",
+  "version": "0.1.0-alpha.2",
   "description": "Customer web server integration: OIDC relying party, JWT validation, session events WebSocket and offline fallback.",
   "type": "module",
   "exports": {
@@ -69,8 +69,8 @@
   },
   "types": "./types/index.d.ts",
   "publishConfig": {
-    "registry": "https://npm.pkg.github.com",
-    "access": "restricted"
+    "registry": "https://registry.npmjs.org",
+    "access": "public"
   },
   "repository": {
     "type": "git",

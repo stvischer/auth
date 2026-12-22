@@ -17,7 +17,7 @@ Weitere Unterlagen:
 
 Die READMEs der Pakete beschreiben ihre API und Optionen, das [Konfigurationshandbuch](docs/configuration.md) die gesamte Konfiguration. Diese Datei erklärt das Zusammenspiel.
 
-> **Status: Alpha (`0.1.0-alpha.1`).** Gedacht für einen Pilotbetrieb mit wenigen Kunden. Schnittstellen und Datenbankschema können sich bis 1.0 noch ändern. Die bekannten Einschränkungen stehen [am Ende](#bekannte-einschränkungen).
+> **Status: Alpha (`0.1.0-alpha.2`).** Gedacht für einen Pilotbetrieb mit wenigen Kunden. Schnittstellen und Datenbankschema können sich bis 1.0 noch ändern. Die bekannten Einschränkungen stehen [am Ende](#bekannte-einschränkungen).
 
 ## Inhalt
 
@@ -117,14 +117,9 @@ Alle öffentlichen Adressen müssen **https** verwenden. `http://` ist nur für 
 
 ### Paketquelle einrichten
 
-Die Pakete liegen in GitHub Packages unter dem Scope `@stvischer`. Versionen mit Zusatz wie `0.1.0-alpha.1` sind Vorabversionen unter dem dist-tag `alpha`. Ein einfaches `npm install` ohne Tag installiert sie nie.
+Die Pakete liegen öffentlich auf [npmjs.com](https://www.npmjs.com/) unter dem Scope `@stvischer`. Ein Token oder eine `.npmrc` ist nicht nötig. Versionen mit Zusatz wie `0.1.0-alpha.2` sind Vorabversionen unter dem dist-tag `alpha`. `@alpha` installiert immer die neueste davon.
 
-In der `.npmrc` des Projekts wird der Scope auf GitHub Packages gelegt. Der GitHub-Token braucht das Recht `read:packages` und kommt aus der Umgebung, nicht aus der Datei:
-
-```ini
-@stvischer:registry=https://npm.pkg.github.com
-//npm.pkg.github.com/:_authToken=${GITHUB_TOKEN}
-```
+Wer früher GitHub Packages genutzt hat, entfernt die Zeile `@stvischer:registry=https://npm.pkg.github.com` aus seiner `.npmrc`.
 
 Jede Seite installiert nur ihr Paket:
 
@@ -425,4 +420,4 @@ Ohne `TEST_DATABASE_URL` laufen die Tests des Lizenzservers auf SQLite. Die Cont
 
 ### Releases
 
-Jedes Paket wird einzeln über ein Tag veröffentlicht: `license-server@x.y.z`, `auth-server@x.y.z` oder `auth-client@x.y.z`. Der Workflow [`release.yml`](.github/workflows/release.yml) testet das Paket und packt es. Dann legt er ein GitHub-Release mit dem CHANGELOG als Text an und veröffentlicht das Paket in GitHub Packages, sofern die Repository-Variable `NPM_REGISTRY` gesetzt ist. Versionen mit Zusatz (`-alpha.1`) werden als Pre-release und unter dem passenden dist-tag veröffentlicht.
+Jedes Paket wird einzeln über ein Tag veröffentlicht: `license-server@x.y.z`, `auth-server@x.y.z` oder `auth-client@x.y.z`. Der Workflow [`release.yml`](.github/workflows/release.yml) testet das Paket und packt es. Dann legt er ein GitHub-Release mit dem CHANGELOG als Text an und veröffentlicht das Paket auf npmjs.com. Dafür braucht das Repository das Secret `NPM_TOKEN`, einen npm-Token mit Schreibrecht für `@stvischer`. Fehlt es, bricht der Workflow gleich am Anfang ab. Versionen mit Zusatz (`-alpha.1`) werden als Pre-release und unter dem passenden dist-tag veröffentlicht.

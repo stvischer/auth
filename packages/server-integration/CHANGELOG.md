@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.1.0-alpha.2 (2026-12-22)
+
+First version on npmjs.com; it installs without a token. The changes below were already in the 0.1.0-alpha.1 build on GitHub Packages.
 
 ### Features
 
