@@ -34,7 +34,7 @@ test(
   async () => {
     const { stdout } = await run(process.execPath, ['--no-warnings', '--import', hook, '--input-type=module', '-e', script]);
     const out = JSON.parse(stdout);
-    assert.deepEqual(out.migrated, [1, 2]);
+    assert.deepEqual(out.migrated, [1, 2, 3]);
     assert.match(out.postgres, /needs the "pg" package.*npm install pg/);
   },
 );

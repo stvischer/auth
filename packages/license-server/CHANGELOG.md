@@ -9,7 +9,7 @@
 - **SQLite is for one instance only** (development, tests, small installations). Several license server instances need MariaDB, MySQL or PostgreSQL.
 - **Version check at startup.** A database server older than the minimum version stops the start before any migration runs.
 - **`createDatabase(url)`** connects to any of these databases and is what `migrate`, `transaction` and the `admin` functions take.
-- Existing MariaDB installations need no change and get no new migration.
+- Existing MariaDB installations need no configuration change.
 
 ### Breaking changes
 
@@ -22,6 +22,7 @@
 ### Changes
 
 - **The license lease carries the offline login switch.** Every lease now has the boolean claim `offline_login`, `true` when offline login is enabled for the customer. Customer servers from the same release use it to stop offline logins and delete stored password hashes when the switch is off, also during an outage. Older customer servers ignore the claim.
+- **Migration 3 (customer sites)** runs at startup on every database. It adds `customer_servers.backchannel_logout_uri` (empty at first), `outbox.server_id` with the index `outbox_server_pending`, and `offline_events.effective_at`. Pending `session.revoked` events get the server of their session, or the `serverId` in the event if the session is gone; `effective_at` starts as `occurred_at`. No data is removed. Offline sessions keep using `sessions.origin`.
 
 ## 0.1.0-alpha.1 (2026-12-21)
 

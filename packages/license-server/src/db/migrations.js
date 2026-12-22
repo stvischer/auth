@@ -458,4 +458,46 @@ export const MIGRATIONS = [
       sqlite: [hashPlainClientSecrets],
     },
   },
+  {
+    // multi-site-customers (design M3, M4, M6). Offline session rows use the existing
+    // sessions.origin = 'offline' (M5), so sessions gains no column.
+    version: 3,
+    name: 'customer sites',
+    statements: {
+      mariadb: [
+        // M3: back-channel URI per site, set only by the operator. NULL = fall back to the client's URI.
+        `ALTER TABLE customer_servers ADD COLUMN backchannel_logout_uri VARCHAR(512) NULL`,
+        // M4: outbox rows target the site of the revoked session.
+        `ALTER TABLE outbox ADD COLUMN server_id CHAR(36) NULL`,
+        `UPDATE outbox o JOIN sessions s ON s.id = JSON_VALUE(o.payload, '$.sid')
+           SET o.server_id = s.server_id
+         WHERE o.server_id IS NULL AND o.type = 'session.revoked'`,
+        `UPDATE outbox SET server_id = JSON_VALUE(payload, '$.serverId') WHERE server_id IS NULL AND type = 'session.revoked'`,
+        `CREATE INDEX outbox_server_pending ON outbox (server_id, delivered_at, failed_at)`,
+        // M6: journal time rebased by the measured drift. Rows from before have no drift to apply.
+        `ALTER TABLE offline_events ADD COLUMN effective_at DATETIME(3) NULL`,
+        `UPDATE offline_events SET effective_at = occurred_at WHERE effective_at IS NULL`,
+      ],
+      postgres: [
+        `ALTER TABLE customer_servers ADD COLUMN backchannel_logout_uri VARCHAR(512) NULL`,
+        `ALTER TABLE outbox ADD COLUMN server_id CHAR(36) NULL`,
+        `UPDATE outbox o SET server_id = s.server_id FROM sessions s
+         WHERE s.id = o.payload->>'sid' AND o.server_id IS NULL AND o.type = 'session.revoked'`,
+        `UPDATE outbox SET server_id = payload->>'serverId' WHERE server_id IS NULL AND type = 'session.revoked'`,
+        `CREATE INDEX outbox_server_pending ON outbox (server_id, delivered_at, failed_at)`,
+        `ALTER TABLE offline_events ADD COLUMN effective_at TIMESTAMPTZ(3) NULL`,
+        `UPDATE offline_events SET effective_at = occurred_at WHERE effective_at IS NULL`,
+      ],
+      sqlite: [
+        `ALTER TABLE customer_servers ADD COLUMN backchannel_logout_uri TEXT NULL`,
+        `ALTER TABLE outbox ADD COLUMN server_id TEXT NULL`,
+        `UPDATE outbox SET server_id = (SELECT s.server_id FROM sessions s WHERE s.id = json_extract(outbox.payload, '$.sid'))
+         WHERE server_id IS NULL AND type = 'session.revoked'`,
+        `UPDATE outbox SET server_id = json_extract(payload, '$.serverId') WHERE server_id IS NULL AND type = 'session.revoked'`,
+        `CREATE INDEX outbox_server_pending ON outbox (server_id, delivered_at, failed_at)`,
+        `ALTER TABLE offline_events ADD COLUMN effective_at TEXT NULL`,
+        `UPDATE offline_events SET effective_at = occurred_at WHERE effective_at IS NULL`,
+      ],
+    },
+  },
 ];

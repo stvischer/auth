@@ -130,10 +130,10 @@ export function statementsFor(migration, dialect) {
 /**
  * Applies pending migrations. Safe to run concurrently: the driver's migration lock serializes runners.
  * @param {Database} db
- * @param {{ log?: (msg: string) => void }} [options]
+ * @param {{ log?: (msg: string) => void, until?: number }} [options]  `until`: stop after this version (for tests)
  * @returns {Promise<number[]>} versions applied
  */
-export async function migrate(db, { log = () => {} } = {}) {
+export async function migrate(db, { log = () => {}, until = Infinity } = {}) {
   return db.migrationLock(async (conn) => {
     await conn.query(MIGRATIONS_TABLE[conn.dialect]);
     const rows = await conn.query('SELECT version FROM schema_migrations');
@@ -141,6 +141,7 @@ export async function migrate(db, { log = () => {} } = {}) {
     const applied = [];
     for (const migration of MIGRATIONS) {
       if (done.has(migration.version)) continue;
+      if (migration.version > until) break;
       await conn.atomic(async (q) => {
         for (const statement of statementsFor(migration, conn.dialect)) {
           if (typeof statement === 'function') await statement(q);

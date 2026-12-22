@@ -10,6 +10,7 @@ export const TIMESTAMP_COLUMNS = new Set([
   'consumed_at',
   'created_at',
   'delivered_at',
+  'effective_at',
   'ended_at',
   'expires_at',
   'failed_at',

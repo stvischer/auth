@@ -160,7 +160,7 @@ test('row normalization covers every DATETIME, JSON and BOOLEAN column of the Ma
   const ddl = MIGRATIONS.flatMap((m) => m.statements.mariadb ?? m.statements).filter((s) => typeof s === 'string');
   const missing = [];
   for (const statement of ddl) {
-    for (const [, name, type] of statement.matchAll(/^\s*([a-z_]+)\s+(DATETIME|JSON|BOOLEAN)\b/gim)) {
+    for (const [, name, type] of statement.matchAll(/^\s*(?:ALTER TABLE \w+ ADD COLUMN )?([a-z_]+)\s+(DATETIME|JSON|BOOLEAN)\b/gim)) {
       const list = { DATETIME: TIMESTAMP_COLUMNS, JSON: JSON_COLUMNS, BOOLEAN: BOOLEAN_COLUMNS }[type.toUpperCase()];
       if (!list.has(name)) missing.push(`${name} (${type})`);
     }
@@ -216,6 +216,11 @@ test('migrations: every version exists for every dialect, with the same tables a
     for (const m of MIGRATIONS) {
       for (const st of m.statements[dialect]) {
         if (typeof st !== 'string') continue;
+        const added = /^\s*ALTER TABLE (\w+) ADD COLUMN (\w+)/i.exec(st);
+        if (added) {
+          tables[added[1]] = [...tables[added[1]], added[2]].sort();
+          continue;
+        }
         const t = /^\s*CREATE TABLE (\w+) \(([\s\S]*)\)/i.exec(st);
         if (!t) continue;
         tables[t[1]] = [...t[2].matchAll(/^\s*([a-z_]+)\s+[A-Z]/gm)]

@@ -56,7 +56,7 @@ Outbox rows gain `server_id`, taken from the revoked session. The logout token g
 Existing rows are migrated by joining on the session. Rows that cannot be resolved fall back to the client-level URI.
 
 ### M5: Offline logins become session rows on journal upload
-`sessions` gains `kind ENUM('central','offline')`, default `central`. When a journal arrives:
+Offline session rows use the existing column `sessions.origin` (`central`|`offline`, default `central`, there since the first schema version), so `sessions` gains no column. When a journal arrives:
 1. Each journal `login` is inserted idempotently (key `sid`) as an `offline` session: site = uploading server, `created_at` = rebased time (M6), no grant and no refresh token. `logout` and `revoke` entries close the matching rows.
 2. For each affected `sub`, all active sessions of the account at every site, central and offline, are ordered by `created_at`. The newest `max_sessions` are kept and the rest are revoked with `superseded` through the normal revocation path. That path writes outbox rows, which M4 delivers to each losing site.
 3. Sessions of the uploading site that were revoked in step 2 are also listed in the upload's response. The site that is reconnecting then learns about them in the same round trip instead of waiting for its back-channel.
@@ -86,7 +86,7 @@ A `sites` Compose profile adds `customer-a-east` from the same customer-server i
 
 ## Migration Plan
 
-1. **Database migration:** `customer_servers.backchannel_logout_uri` (NULL), `sessions.kind` (default `central`), `outbox.server_id` (backfilled from the session), and `offline_events.effective_at`. All columns are additive, and existing behaviour is unchanged while URIs are NULL.
+1. **Database migration** (migration 3, "customer sites", for MariaDB, MySQL, PostgreSQL and SQLite): `customer_servers.backchannel_logout_uri` (NULL), `outbox.server_id` (backfilled from the revoked session, else from the `serverId` in the payload, else NULL) with an index for retrying a site's pending rows, and `offline_events.effective_at` (backfilled with `occurred_at`, as there is no drift to apply to old rows). Offline sessions use the existing `sessions.origin`. All columns are additive, and existing behaviour is unchanged while URIs are NULL.
 2. **License server release:** site-targeted delivery with client fallback, `srv` in logout tokens, the refresh site check, the new reconciliation, and the CLI and seed commands. Single-site customers behave as before.
 3. **Operators:** run `server set-backchannel` for each additional site of multi-site customers, checking `server list`.
 4. **auth-server release:** `srv` checks at the three customer-server entry points.
