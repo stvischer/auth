@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createLicenseServer } from '../src/server.js';
 import { seed } from '../src/admin.js';
+import { loadSigningKeys } from '../src/keys.js';
 import { MIGRATIONS } from '../src/db/migrations.js';
 import * as repo from '../src/repository.js';
 import { createTestDatabase, freePort, relayLogin, SEED, skipOnSqlite, waitFor } from './helpers.js';
@@ -31,6 +32,9 @@ describe('two license server instances on one database', { skip: skipOnSqlite },
     await new Promise((r) => receiver.listen(0, '127.0.0.1', r));
     db = await createTestDatabase();
     const keysDir = await mkdtemp(path.join(os.tmpdir(), 'ls-keys-'));
+    // Create the key set first: two instances in one process must not both create keys.json at once
+    // (this test is about the database, not about key creation).
+    await loadSigningKeys(keysDir, { overlapSeconds: 3600 });
     const ports = [await freePort(), await freePort()];
     const options = () => ({
       issuer: `http://localhost:${ports[0]}`,
