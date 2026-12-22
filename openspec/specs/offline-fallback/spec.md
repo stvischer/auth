@@ -41,7 +41,7 @@ While online, the customer server SHALL fetch a license lease signed by the lice
 - **THEN** it loads the persisted lease and cached JWKS from disk and continues in offline mode
 
 ### Requirement: Continuation of existing sessions while offline
-While in offline mode, the customer server SHALL issue offline access tokens to clients that present a central access token (expired or not) together with a proof signed by the key whose thumbprint is in the token's `ofk` claim. This SHALL only be allowed if the token signature, `aud` and `ofk` proof are valid, the `sid` is not revoked, and `auth_time` is within `offlineSessionMaxAge` (default 12 h). Offline access tokens SHALL be signed with the customer server's own key, carry `amr: ["offline"]` and the same `sub` and `sid`, and live 15 minutes.
+While in offline mode, the customer server SHALL issue offline access tokens to clients that present a central access token (expired or not) together with a proof signed by the key whose thumbprint is in the token's `ofk` claim. This SHALL only be allowed if the token signature, `aud` and `ofk` proof are valid, the `sid` is not revoked, and `auth_time` is within `offlineSessionMaxAge` (default 12 h).
 
 #### Scenario: Logged-in user keeps working during an outage
 - **WHEN** the license server goes down, and five minutes later the client's central access token expires and the refresh at the customer server fails with `central_unavailable`
@@ -56,7 +56,7 @@ While in offline mode, the customer server SHALL issue offline access tokens to 
 - **THEN** the request is rejected with `error="reauth_required"`
 
 ### Requirement: Offline login
-When `offlineLogin` is enabled for the customer, the customer server SHALL, in offline mode, check the credentials submitted on its login form (`/auth/authorize`) against its local credential store and issue offline tokens at `/auth/token`. Only users stored at an earlier online login at this customer server (see `customer-server-login`) SHALL be able to log in offline. While online, the customer server SHALL sync the stored users' status from the license server and SHALL delete a user's stored hash when the account is disabled or its `credentials_version` changes. When `offlineLogin` is disabled, the customer server SHALL store no password hashes, and offline login requests SHALL fail with `error="central_login_unavailable"`.
+When `offlineLogin` is enabled for the customer, the customer server SHALL, in offline mode, check the credentials submitted on its login form (`/auth/authorize`) against its local credential store and issue offline tokens at `/auth/token`. Only users stored at an earlier online login at this customer server (see `customer-server-login`) SHALL be able to log in offline.
 
 #### Scenario: Login during an outage
 - **WHEN** the license server is unreachable, `offlineLogin` is enabled, and a user who has logged in online at this customer server before enters correct credentials
@@ -148,3 +148,24 @@ Erfährt der Kunden-Server, dass der zentrale Schalter aus ist, während seine O
 #### Scenario: Gespeicherter Benutzer nach dem Ausschalten
 - **WHEN** der Passwortspeicher wegen des zentralen Schalters geleert wurde und ein früher gespeicherter Benutzer sich während eines Ausfalls anmelden will
 - **THEN** scheitert die Anmeldung mit `central_login_unavailable`
+
+### Requirement: Offline access tokens
+Offline access tokens SHALL be signed with the customer server's own key, carry `amr: ["offline"]` and the same `sub` and `sid`, and live 15 minutes.
+
+#### Scenario: Token issued for a continued session
+- **WHEN** a client continues its session while offline and receives an offline access token
+- **THEN** the token is issued by the customer server, carries `amr: ["offline"]` and the `sub` and `sid` of the central token, and expires at most 15 minutes after it was issued
+
+### Requirement: Stored users follow central account changes
+While online, the customer server SHALL sync the stored users' status from the license server and SHALL delete a user's stored hash when the account is disabled or its `credentials_version` changes.
+
+#### Scenario: Account disabled while online
+- **WHEN** Alice's account is disabled centrally while customer A is online
+- **THEN** after customer A's next account sync, Alice's stored hash is deleted and the removal is logged
+
+### Requirement: Offline login switched off
+When `offlineLogin` is disabled, the customer server SHALL store no password hashes, and offline login requests SHALL fail with `error="central_login_unavailable"`.
+
+#### Scenario: Stored user while offline login is off
+- **WHEN** `offlineLogin` is disabled, the license server is unreachable, and a user who has logged in online before submits correct credentials
+- **THEN** the login fails with `central_login_unavailable`, and no password hash for that user exists on the customer server
