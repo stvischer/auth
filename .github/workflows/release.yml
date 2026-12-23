@@ -3,9 +3,8 @@
 #   auth-server@1.2.3     → @stvischer/auth-server
 #   auth-client@1.2.3     → @stvischer/auth-client
 # The tag version must match the package.json version. The package is tested, packed, attached to
-# a GitHub release, and published when the repository variable NPM_REGISTRY is set. The packages'
-# publishConfig points at GitHub Packages (https://npm.pkg.github.com), which accepts the built-in
-# GITHUB_TOKEN; set the secret NPM_TOKEN only for another registry.
+# a GitHub release, and published publicly on npmjs.com. That needs the repository secret NPM_TOKEN,
+# an npm token with write access to the @stvischer scope.
 # A version with a pre-release suffix (0.1.0-alpha.1) is marked as a pre-release on GitHub and
 # published under the dist-tag named by the suffix (alpha), so it never becomes `latest`.
 name: Release
@@ -19,7 +18,6 @@ on:
 
 permissions:
   contents: write
-  packages: write
 
 jobs:
   # The license server is tested against every supported database before it is released.
@@ -48,14 +46,18 @@ jobs:
       TEST_DATABASE_URL: mariadb://root:test@127.0.0.1:3306/license_test
       TEST_REDIS_URL: redis://127.0.0.1:6379/0
     steps:
+      # Fail before the GitHub release exists, not after it.
+      - name: Check NPM_TOKEN
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: '[ -n "$NPM_TOKEN" ] || { echo "::error::The secret NPM_TOKEN is not set"; exit 1; }'
+
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-          registry-url: ${{ vars.NPM_REGISTRY }}
-          # Only @stvischer packages go to that registry; dependencies still come from npmjs.
-          scope: '@stvischer'
+          registry-url: https://registry.npmjs.org
 
       - name: Resolve package from tag
         id: pkg
@@ -94,7 +96,6 @@ jobs:
         run: gh release create "$GITHUB_REF_NAME" dist/*.tgz --title "$GITHUB_REF_NAME" ${{ steps.pkg.outputs.prerelease }} --notes-file packages/${{ steps.pkg.outputs.dir }}/CHANGELOG.md
 
       - name: Publish
-        if: ${{ vars.NPM_REGISTRY != '' }}
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN || github.token }}
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: npm publish -w packages/${{ steps.pkg.outputs.dir }} --tag ${{ steps.pkg.outputs.disttag }}
